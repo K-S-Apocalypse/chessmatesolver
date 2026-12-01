@@ -1,0 +1,36 @@
+# ChessMateSolver 示例局面集
+#
+# 每行一个 FEN，'#' 之后为注释，空行忽略。
+# 运行：python main.py show --file examples/sample_positions.fen --unicode
+#
+# 每个局面后面标注了 Stage 3 之后应当求出的预期答案，届时可直接对照验证。
+
+# 1. 标准起始局面：白方无任何一步杀
+rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1        # 预期: 无一步杀
+
+# 2. 底线将杀：Ra8#，黑王 g8 被己方 f7/g7/h7 三兵封死
+6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1                          # 预期: mate in 1 (Ra8#)
+
+# 3. 双车底线杀：Ra8 之后无处可逃
+6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1                        # 预期: mate in 1 (Rd8#)
+
+# 4. Kiwipete：引擎实现的经典测试局面，含完整易位权与复杂子力
+r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1   # 预期: 无短将杀
+
+# 5. 白方可吃过路兵：黑方刚走 ...f7f5，白兵在 e5，目标格 f6
+rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3   # 规则边界: en passant
+
+# 6. 白兵即将升变：a7 兵，第 8 横线就在眼前
+8/P6k/8/8/8/8/7K/8 w - - 0 1                                 # 规则边界: promotion
+
+# 7. 只剩双王：不可能将杀（子力不足）
+8/8/8/8/8/8/8/K6k w - - 0 1                                   # 预期: 无解
+
+# 8. 逼和（stalemate）：黑方无合法着法但未被将军，是和棋不是将杀
+7k/5Q2/6K1/8/8/8/8/8 b - - 0 1                              # 预期: stalemate（须与将杀区分）
+
+# 9. 只有四段的 FEN（省略半步计数与全步数），解析时补默认值
+6k1/5ppp/8/8/8/8/5PPP/R5K1 w - -                             # 与第 2 条是同一局面
+
+# 10. 故意写错的 FEN：白方走子时过路兵格必须在第 6 横线，这里给了 e3
+rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq e3 0 1      # 预期: 报「矛盾」错

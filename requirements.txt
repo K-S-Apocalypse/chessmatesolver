@@ -1,0 +1,7 @@
+# 运行本项目核心功能不需要任何第三方依赖，仅使用 Python 3.10+ 标准库。
+#
+# 这里刻意保持为空：
+#   - 核心实现（棋盘状态、FEN、着法生成、搜索）全部自研，无外部依赖
+#   - 对照验证所用的 python-chess / Stockfish 属于测试期工具，见 requirements-dev.txt
+#
+# 安装：无需安装。直接 `python main.py --help` 即可运行。

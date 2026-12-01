@@ -1,0 +1,10 @@
+# 仅开发/测试期需要，运行核心功能不需要。
+#
+# 安装：python -m pip install -r requirements-dev.txt
+#
+# 说明：python-chess 与 Stockfish 只被 tests/oracle.py 使用，作为「参照答案」
+#       交叉验证自研实现的正确性，不参与 src/ 下任何核心逻辑。
+#       二者的分工在 README「来源与 AI 使用声明」与 docs/test_report.md 中说明。
+
+pytest>=7.0          # 测试运行器；本项目测试同时兼容标准库 unittest，未安装 pytest 也可运行
+python-chess>=1.10   # 参照实现，用于生成期望答案
