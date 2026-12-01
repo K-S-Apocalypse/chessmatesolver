@@ -131,6 +131,9 @@ PAWN_PUSH_DELTA = {WHITE: -1, BLACK: 1}
 # 棋子类型 -> 方向表，供着法生成统一查表
 SLIDING_DELTAS = {BISHOP: BISHOP_DELTAS, ROOK: ROOK_DELTAS, QUEEN: QUEEN_DELTAS}
 
+# 马与王都是「单步棋子」：目标格为空或为敌子即可落子，走法查同一张表
+STEPPER_DELTAS = {KNIGHT: KNIGHT_DELTAS, KING: KING_DELTAS}
+
 # --- 棋子 <-> FEN / ASCII 字符 ---
 PIECE_TO_CHAR = {
     EMPTY: ".",
@@ -186,3 +189,32 @@ def parse_square_name(name: str) -> tuple[int, int]:
     if len(name) != 2 or name[0] not in FILES or name[1] not in RANKS:
         raise ValueError(f"非法格名: {name!r}（应形如 'e4'）")
     return RANKS.index(name[1]), FILES.index(name[0])
+
+
+# --- 易位几何表 ---
+# 这两张表放在文件末尾，因为它们依赖 square_index。
+#
+# 易位权由「特定棋子是否离开过特定格子」决定，而不是由走法类型决定：
+# 王离开 e1/e8 就失去两侧易位权，车离开 a1/h1/a8/h8 失去对应一侧。
+# 此外车若被吃掉，落点也要清除对应权利。用一张 64 格查表统一处理这三种情况，
+# 使 make_move 里的易位权更新变成一次按位与，无需为每种情形写分支。
+CASTLING_RIGHT_LOSS = [CASTLE_NONE] * (BOARD_SIZE * BOARD_SIZE)
+CASTLING_RIGHT_LOSS[square_index(WHITE_HOME_ROW, 4)] = (
+    CASTLE_WHITE_KINGSIDE | CASTLE_WHITE_QUEENSIDE
+)                                                          # e1：白王
+CASTLING_RIGHT_LOSS[square_index(WHITE_HOME_ROW, 0)] = CASTLE_WHITE_QUEENSIDE   # a1
+CASTLING_RIGHT_LOSS[square_index(WHITE_HOME_ROW, 7)] = CASTLE_WHITE_KINGSIDE    # h1
+CASTLING_RIGHT_LOSS[square_index(BLACK_HOME_ROW, 4)] = (
+    CASTLE_BLACK_KINGSIDE | CASTLE_BLACK_QUEENSIDE
+)                                                          # e8：黑王
+CASTLING_RIGHT_LOSS[square_index(BLACK_HOME_ROW, 0)] = CASTLE_BLACK_QUEENSIDE   # a8
+CASTLING_RIGHT_LOSS[square_index(BLACK_HOME_ROW, 7)] = CASTLE_BLACK_KINGSIDE    # h8
+
+# 易位权位 -> (车的原格, 车的新格)。易位在本项目中编码为「王的走法」（如 e1g1），
+# 车的搬移由 make_move 查这张表完成，Move 本身无需额外字段。
+CASTLING_ROOK_SQUARES = {
+    CASTLE_WHITE_KINGSIDE:  ((WHITE_HOME_ROW, 7), (WHITE_HOME_ROW, 5)),  # h1 -> f1
+    CASTLE_WHITE_QUEENSIDE: ((WHITE_HOME_ROW, 0), (WHITE_HOME_ROW, 3)),  # a1 -> d1
+    CASTLE_BLACK_KINGSIDE:  ((BLACK_HOME_ROW, 7), (BLACK_HOME_ROW, 5)),  # h8 -> f8
+    CASTLE_BLACK_QUEENSIDE: ((BLACK_HOME_ROW, 0), (BLACK_HOME_ROW, 3)),  # a8 -> d8
+}

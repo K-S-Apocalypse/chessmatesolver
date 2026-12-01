@@ -21,7 +21,7 @@ halfmove / fullmove 两个计数**不参与** __eq__ / __hash__ / Zobrist 键：
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from . import zobrist
 from .constants import (
@@ -29,21 +29,49 @@ from .constants import (
     BOARD_SIZE,
     CASTLE_ALL,
     CASTLE_NONE,
+    CASTLING_RIGHT_LOSS,
+    CASTLING_ROOK_SQUARES,
     EMPTY,
     FILES,
     KING,
+    PAWN,
     PIECE_TO_CHAR,
     PIECE_TO_UNICODE,
     RANKS,
     WHITE,
+    make_piece,
     opposite,
     piece_type,
     side_of,
+    square_index,
 )
+from .move import Move
 
 
 class PositionError(ValueError):
     """局面状态非法（例如某一方没有王或有两个王）。"""
+
+
+class UndoInfo(NamedTuple):
+    """撤销一手棋所需的全部快照。
+
+    为什么不用「反向操作」推导 Zobrist 键，而是直接存 prev_key：反向推导要求
+    每一步增量操作都严格自逆，一旦某个字段（易位权、过路兵列）的更新顺序写错，
+    错误会在搜索中静默累积成成千上万个错误键，且极难定位。存一个整数只多占
+    64 位空间，却把正确性从「推导正确」降级为「赋值正确」。
+
+    captured_square 单列一项而不是由 move 推出：吃过路兵时被吃的兵不在
+    move.to_square 上，而在 (from_row, to_col)，这个信息只有 make 时才知道。
+    """
+
+    move: Move
+    captured_piece: int
+    captured_square: Optional[tuple[int, int]]
+    prev_castling: int
+    prev_ep_square: Optional[tuple[int, int]]
+    prev_halfmove: int
+    prev_fullmove: int
+    prev_key: int
 
 
 class Position:
@@ -151,6 +179,115 @@ class Position:
         new._key = self._key
         new._king = dict(self._king)
         return new
+
+    # --- 走子与撤销 -------------------------------------------------------
+
+    def make_move(self, move: Move) -> UndoInfo:
+        """在**当前局面**上就地执行一手棋，返回可撤销的快照。
+
+        只接受伪合法着法（movegen 生成、不检查是否送将）。这是搜索性能的关键取舍：
+        make/unmake 在 mate-in-3 搜索里会被调用数百万次，任何多余的校验都直接
+        变成常数倍开销；「是否送将」交给上层 legality 过滤统一处理。
+
+        也因此这里**不重新校验「每方恰好一个王」**：搜索允许生成吃掉王的着法，
+        中途局面可能瞬时无王，只要 unmake 能精确还原即可。
+        """
+        board = self.board
+        from_row, from_col = move.from_row, move.from_col
+        to_row, to_col = move.to_row, move.to_col
+
+        piece = board[from_row][from_col]
+        assert piece != EMPTY, f"({from_row},{from_col}) 上没有棋子可走"
+
+        # 吃过路兵：被吃的兵与王的落点不同格
+        cap_row, cap_col = (from_row, to_col) if move.is_en_passant else (to_row, to_col)
+        captured = board[cap_row][cap_col]
+
+        undo = UndoInfo(
+            move=move,
+            captured_piece=captured,
+            captured_square=(cap_row, cap_col) if captured != EMPTY else None,
+            prev_castling=self.castling,
+            prev_ep_square=self.ep_square,
+            prev_halfmove=self.halfmove,
+            prev_fullmove=self.fullmove,
+            prev_key=self._key,
+        )
+
+        if captured != EMPTY:
+            self._clear_piece(cap_row, cap_col)
+        self._clear_piece(from_row, from_col)
+        self._set_piece(to_row, to_col, make_piece(side_of(piece), move.promotion)
+                        if move.is_promotion else piece)
+
+        if move.is_castling:
+            rook_from, rook_to = CASTLING_ROOK_SQUARES[move.castling]
+            rook = self._clear_piece(*rook_from)
+            self._set_piece(*rook_to, rook)
+
+        # 易位权更新：查表按位与，一次覆盖「王离开」「车离开」「车被吃」三种情形
+        new_castling = self.castling
+        new_castling &= ~CASTLING_RIGHT_LOSS[square_index(from_row, from_col)]
+        new_castling &= ~CASTLING_RIGHT_LOSS[square_index(to_row, to_col)]
+        if captured != EMPTY:
+            new_castling &= ~CASTLING_RIGHT_LOSS[square_index(cap_row, cap_col)]
+
+        # 双步推兵才产生过路兵目标格；单步推、吃子、其它棋子一律清除
+        ptype = piece_type(piece)
+        new_ep: Optional[tuple[int, int]] = None
+        if ptype == PAWN and abs(to_row - from_row) == 2:
+            new_ep = ((from_row + to_row) // 2, from_col)
+
+        # 键的三项局外状态必须先读旧值再赋新值，顺序反了就会用新值算旧值
+        old_ep_col = self.ep_square[1] if self.ep_square is not None else None
+        new_ep_col = new_ep[1] if new_ep is not None else None
+        key = zobrist.toggle_side(self._key)
+        key = zobrist.set_castling(key, self.castling, new_castling)
+        key = zobrist.set_ep_file(key, old_ep_col, new_ep_col)
+        self._key = key
+
+        self.castling = new_castling
+        self.ep_square = new_ep
+        self.halfmove = 0 if (ptype == PAWN or captured != EMPTY) else self.halfmove + 1
+        # 回合数只在黑方走完时 +1；因此 side 必须最后赋值，此处 self.side 仍是走子方
+        if self.side == BLACK:
+            self.fullmove += 1
+        self.side = opposite(self.side)
+        return undo
+
+    def unmake_move(self, undo: UndoInfo) -> None:
+        """撤销 make_move 执行的那一手，把局面**逐位还原**到走子之前。
+
+        Zobrist 键直接赋回 prev_key，而不是把增量操作反着做一遍（见 UndoInfo 说明）。
+        """
+        move = undo.move
+        board = self.board
+        from_row, from_col = move.from_row, move.from_col
+        to_row, to_col = move.to_row, move.to_col
+
+        # 先换手：此后 self.side 就是当初走子的一方，升变还原要用它拼出兵的编码
+        self.side = opposite(self.side)
+        original = make_piece(self.side, PAWN) if move.is_promotion else board[to_row][to_col]
+
+        if move.is_castling:
+            rook_from, rook_to = CASTLING_ROOK_SQUARES[move.castling]
+            rook = self._clear_piece(*rook_to)
+            self._clear_piece(to_row, to_col)
+            self._set_piece(from_row, from_col, original)
+            self._set_piece(*rook_from, rook)
+        else:
+            self._clear_piece(to_row, to_col)
+            self._set_piece(from_row, from_col, original)
+
+        if undo.captured_square is not None:
+            cap_row, cap_col = undo.captured_square
+            self._set_piece(cap_row, cap_col, undo.captured_piece)
+
+        self.castling = undo.prev_castling
+        self.ep_square = undo.prev_ep_square
+        self.halfmove = undo.prev_halfmove
+        self.fullmove = undo.prev_fullmove
+        self._key = undo.prev_key
 
     # --- 相等性与哈希 -----------------------------------------------------
 

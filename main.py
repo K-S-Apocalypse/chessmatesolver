@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """ChessMateSolver 命令行入口。
 
-当前进度（Stage 1）：`show` 子命令——解析 FEN、渲染棋盘、输出规范化 FEN 与
-Zobrist 键。这已经是一条「从输入到输出完整可演示」的最小流程。
+当前进度（Stage 2）：
+    show   解析 FEN、渲染棋盘、输出规范化 FEN 与 Zobrist 键
+    moves  列出某局面的全部伪合法着法（UCI 记谱）
+    perft  统计着法树各层的节点数并计时——着法生成器的标准自检手段
 
-后续阶段将加入 `solve` 子命令（--depth / --time / --gui），用于求解 N 步以内将杀。
+这三条命令合起来构成 Stage 2 的完整可演示流程：给一个 FEN，能看棋盘、能看它
+有哪些着法、能验证着法生成器的计数与公开数值一致。
+
+后续阶段将加入 `solve` 子命令（--depth / --time），用于求解 N 步以内将杀。
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 # 采用 src/ 布局但未打包安装，这里把 src 加入搜索路径，使 `python main.py` 可直接运行。
@@ -21,7 +27,11 @@ if _SRC not in sys.path:
 
 from chessmate import __version__  # noqa: E402
 from chessmate.fen import START_FEN, FenError, parse_fen, to_fen  # noqa: E402
+from chessmate.movegen import generate_pseudo_legal_moves, perft  # noqa: E402
 from chessmate.position import PositionError  # noqa: E402
+from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # noqa: E402
+
+_RULE_PRESETS = {"standard": DEFAULT_RULES, "full": FULL_RULES, "simple": SIMPLE_RULES}
 
 
 def read_fens(path: Path) -> list[tuple[int, str]]:
@@ -35,22 +45,6 @@ def read_fens(path: Path) -> list[tuple[int, str]]:
         if line:
             entries.append((lineno, line))
     return entries
-
-
-def show_one(fen: str, unicode_board: bool, show_key: bool, stream) -> int:
-    """渲染单个局面。解析失败时返回非 0 退出码，但继续处理后续局面。"""
-    try:
-        position = parse_fen(fen)
-    except (FenError, PositionError) as exc:
-        print(f"[非法 FEN] {fen}\n  -> {exc}", file=stream)
-        return 1
-
-    print(f"输入 FEN : {fen}", file=stream)
-    print(f"规范 FEN : {to_fen(position)}", file=stream)
-    if show_key:
-        print(f"Zobrist  : {position.key:#018x}", file=stream)
-    print(position.to_unicode() if unicode_board else position.to_ascii(), file=stream)
-    return 0
 
 
 def force_utf8_stdio() -> None:
@@ -71,45 +65,39 @@ def force_utf8_stdio() -> None:
                 pass
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="chessmatesolver",
-        description="国际象棋「N 步以内将杀」求解器（Stage 1：局面解析与渲染）",
-    )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    subparsers = parser.add_subparsers(dest="command")
+def collect_targets(args: argparse.Namespace) -> list[tuple[int, str]] | None:
+    """把 --fen / --file / 缺省起始局面统一解析成 (行号, FEN) 列表。
 
-    show = subparsers.add_parser("show", help="解析并渲染一个或多个 FEN 局面")
-    group = show.add_mutually_exclusive_group()
-    group.add_argument("--fen", help="单个 FEN 字符串")
-    group.add_argument("--file", type=Path, help="FEN 列表文件（'#' 起始为注释行）")
-    show.add_argument("--unicode", action="store_true", help="用 Unicode 棋子符号渲染")
-    show.add_argument("--key", action="store_true", help="同时输出 Zobrist 哈希键")
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    force_utf8_stdio()
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
-    if args.command != "show":
-        parser.print_help()
-        return 0
-
-    stream = sys.stdout
+    出错时打印原因并返回 None，调用方据此给出退出码 2。三个子命令共用这一段，
+    避免各自复制一遍文件读取与空文件判断。
+    """
     if args.fen is not None:
-        targets = [(0, args.fen)]
-    elif args.file is not None:
-        if not args.file.is_file():
-            print(f"找不到文件: {args.file}", file=sys.stderr)
-            return 2
-        targets = read_fens(args.file)
-        if not targets:
-            print(f"文件中没有可用的 FEN: {args.file}", file=sys.stderr)
-            return 2
-    else:
-        targets = [(0, START_FEN)]
+        return [(0, args.fen)]
+    if args.file is None:
+        return [(0, START_FEN)]
+    if not args.file.is_file():
+        print(f"找不到文件: {args.file}", file=sys.stderr)
+        return None
+    targets = read_fens(args.file)
+    if not targets:
+        print(f"文件中没有可用的 FEN: {args.file}", file=sys.stderr)
+        return None
+    return targets
+
+
+def parse_or_report(fen: str, stream):
+    """解析 FEN，失败时打印原因并返回 None。"""
+    try:
+        return parse_fen(fen)
+    except (FenError, PositionError) as exc:
+        print(f"[非法 FEN] {fen}\n  -> {exc}", file=stream)
+        return None
+
+
+def cmd_show(args: argparse.Namespace, stream) -> int:
+    targets = collect_targets(args)
+    if targets is None:
+        return 2
 
     failures = 0
     for index, (lineno, fen) in enumerate(targets):
@@ -117,13 +105,123 @@ def main(argv: list[str] | None = None) -> int:
             print("-" * 40, file=stream)
         if lineno:
             print(f"# 第 {lineno} 行", file=stream)
-        failures += show_one(fen, args.unicode, args.key, stream)
+        position = parse_or_report(fen, stream)
+        if position is None:
+            failures += 1
+            continue
+        print(f"输入 FEN : {fen}", file=stream)
+        print(f"规范 FEN : {to_fen(position)}", file=stream)
+        if args.key:
+            print(f"Zobrist  : {position.key:#018x}", file=stream)
+        print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
 
     if len(targets) > 1:
         print("-" * 40, file=stream)
         print(f"共 {len(targets)} 个局面，成功 {len(targets) - failures} 个，失败 {failures} 个",
               file=stream)
     return 1 if failures else 0
+
+
+def cmd_moves(args: argparse.Namespace, stream) -> int:
+    targets = collect_targets(args)
+    if targets is None:
+        return 2
+    rules: Rules = _RULE_PRESETS[args.rules]
+
+    failures = 0
+    for index, (lineno, fen) in enumerate(targets):
+        if index:
+            print("-" * 40, file=stream)
+        if lineno:
+            print(f"# 第 {lineno} 行", file=stream)
+        position = parse_or_report(fen, stream)
+        if position is None:
+            failures += 1
+            continue
+        moves = generate_pseudo_legal_moves(position, rules)
+        print(f"输入 FEN : {fen}", file=stream)
+        if args.board:
+            print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
+        print(f"伪合法着法 {len(moves)} 个（规则集 {args.rules}）:", file=stream)
+        print("  " + " ".join(m.to_uci() for m in moves), file=stream)
+
+    return 1 if failures else 0
+
+
+def cmd_perft(args: argparse.Namespace, stream) -> int:
+    fen = args.fen or START_FEN
+    position = parse_or_report(fen, stream)
+    if position is None:
+        return 1
+    rules: Rules = _RULE_PRESETS[args.rules]
+
+    print(f"输入 FEN : {fen}", file=stream)
+    print(f"规则集   : {args.rules}"
+          f"（castling={rules.castling}, en_passant={rules.en_passant}, "
+          f"promotion_full={rules.promotion_full}）", file=stream)
+    print(f"{'depth':>5} {'节点数':>12} {'耗时(s)':>10} {'节点/秒':>14}", file=stream)
+    for depth in range(1, args.depth + 1):
+        started = time.perf_counter()
+        nodes = perft(position, depth, rules)
+        elapsed = time.perf_counter() - started
+        rate = nodes / elapsed if elapsed > 0 else float("inf")
+        print(f"{depth:>5} {nodes:>12} {elapsed:>10.4f} {rate:>14,.0f}", file=stream)
+    print("注：本项目当前统计的是**伪合法**节点数（允许送将/吃王，且尚未生成易位着法）。",
+          file=stream)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="chessmatesolver",
+        description="国际象棋「N 步以内将杀」求解器（Stage 2：局面解析、着法生成与 perft 自检）",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    subparsers = parser.add_subparsers(dest="command")
+
+    def add_position_arguments(sub: argparse.ArgumentParser) -> None:
+        """show / moves 共用的局面来源参数（二者互斥，都不给则用起始局面）。"""
+        group = sub.add_mutually_exclusive_group()
+        group.add_argument("--fen", help="单个 FEN 字符串")
+        group.add_argument("--file", type=Path, help="FEN 列表文件（'#' 起始为注释行）")
+
+    def add_rules_argument(sub: argparse.ArgumentParser) -> None:
+        """规则集开关只对着法生成有意义，因此只挂在 moves / perft 上。"""
+        sub.add_argument("--rules", choices=sorted(_RULE_PRESETS), default="standard",
+                         help="规则集预设（默认 standard：开启易位权与吃过路兵，升变只到后）")
+
+    show = subparsers.add_parser("show", help="解析并渲染一个或多个 FEN 局面")
+    add_position_arguments(show)
+    show.add_argument("--unicode", action="store_true", help="用 Unicode 棋子符号渲染")
+    show.add_argument("--key", action="store_true", help="同时输出 Zobrist 哈希键")
+
+    moves = subparsers.add_parser("moves", help="列出某局面的全部伪合法着法")
+    add_position_arguments(moves)
+    add_rules_argument(moves)
+    moves.add_argument("--board", action="store_true", help="在着法列表前先渲染棋盘")
+    moves.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")
+
+    perft_cmd = subparsers.add_parser(
+        "perft", help="统计着法树各层节点数并计时（着法生成器自检）")
+    perft_cmd.add_argument("--fen", help="FEN 字符串（缺省为起始局面）")
+    perft_cmd.add_argument("--depth", type=int, default=4, help="最大搜索层数（默认 4）")
+    add_rules_argument(perft_cmd)
+    return parser
+
+
+_COMMANDS = {"show": cmd_show, "moves": cmd_moves, "perft": cmd_perft}
+
+
+def main(argv: list[str] | None = None) -> int:
+    force_utf8_stdio()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    handler = _COMMANDS.get(args.command)
+    if handler is None:
+        parser.print_help()
+        return 0
+    return handler(args, sys.stdout)
 
 
 if __name__ == "__main__":
