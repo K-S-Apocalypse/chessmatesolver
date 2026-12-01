@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """ChessMateSolver 命令行入口。
 
-当前进度（Stage 3）：
+当前进度（Stage 4）：
     show   解析 FEN、渲染棋盘、输出规范化 FEN 与 Zobrist 键
     moves  列出某局面的全部着法（伪合法，或加 --legal 只列合法着法）
     perft  统计着法树各层的节点数并计时——着法生成器的标准自检手段
-    solve  求解「N 步以内将杀」；N=1 已实现，N>1 待 Stage 4/5
+    solve  求解「N 步以内将杀」；N=1、2 已实现，N=3 待 Stage 5
 
 退出码约定（写在这里而不是散落在各函数里，便于测试与脚本化调用）：
     0  正常完成（包括「求解得出无解」——那是一个有效结论，不是错误）
@@ -39,9 +39,13 @@ from chessmate.legal import (  # noqa: E402
 from chessmate.movegen import generate_pseudo_legal_moves, perft  # noqa: E402
 from chessmate.position import PositionError  # noqa: E402
 from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # noqa: E402
-from chessmate.solver import solve_mate_in_one  # noqa: E402
+from chessmate.search import solve_mate  # noqa: E402
 
 _RULE_PRESETS = {"standard": DEFAULT_RULES, "full": FULL_RULES, "simple": SIMPLE_RULES}
+
+# 当前能求解的最大步数。Stage 5 引入置换表后提到 3；提高这个常数之前必须确认
+# mate-in-N 在最坏局面上的耗时可接受，否则只是把「尚未实现」换成「跑不完」。
+MAX_SOLVABLE_MOVES = 2
 
 _STATUS_TEXT = {
     Status.ONGOING: "进行中（走子方有合法着法，未被将军）",
@@ -201,19 +205,20 @@ def cmd_perft(args: argparse.Namespace, stream) -> int:
 def cmd_solve(args: argparse.Namespace, stream) -> int:
     """求解「N 步以内将杀」。
 
-    N > 1 时明确报告「尚未实现」并返回退出码 3，而不是静默给出一个只搜了 1 步
-    的结果。作业要求「不得编造测试结果」，这条同样适用于程序自己的输出：能力
-    边界必须在输出里可见。
+    N 超过 MAX_SOLVABLE_MOVES 时明确报告「尚未实现」并返回退出码 3，而不是静默
+    给出一个只搜了浅层的结果。作业要求「不得编造测试结果」，这条同样适用于程序
+    自己的输出：能力边界必须在输出里可见。
     """
     if args.moves < 1:
         print(f"--moves 必须是正整数，收到 {args.moves}", file=sys.stderr)
         return EXIT_UNSUPPORTED
-    if args.moves > 1:
-        print(f"[尚未实现] 求解 mate-in-{args.moves} 需要 negamax + alpha-beta 搜索。",
+    if args.moves > MAX_SOLVABLE_MOVES:
+        print(f"[尚未实现] 求解 mate-in-{args.moves} 需要置换表与更强的走法排序。",
               file=stream)
-        print("           当前只能求解 --moves 1；mate-in-2 计划在 Stage 4、",
-              file=stream)
-        print("           mate-in-3（含置换表）计划在 Stage 5 完成。", file=stream)
+        print(f"           当前能求解 --moves 1..{MAX_SOLVABLE_MOVES}"
+              "（negamax + Alpha-Beta + 迭代加深）；", file=stream)
+        print("           mate-in-3（深度 5 半着）计划在 Stage 5 引入 Zobrist "
+              "置换表后完成。", file=stream)
         return EXIT_UNSUPPORTED
 
     targets = collect_targets(args)
@@ -243,8 +248,8 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
 def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream) -> None:
     """输出单个局面的求解过程与结论。"""
     current = position_status(position, rules)
-    result = solve_mate_in_one(position, rules)
-    who = "白方" if result.side == WHITE else "黑方"
+    who = "白方" if position.side == WHITE else "黑方"
+    other = "黑方" if who == "白方" else "白方"
 
     print(f"输入 FEN : {fen}", file=stream)
     print(f"局面状态 : {_STATUS_TEXT[current]}", file=stream)
@@ -252,31 +257,46 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream
     if args.board:
         print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
 
+    started = time.perf_counter()
+    result = solve_mate(position, args.moves, rules)
+    elapsed = time.perf_counter() - started
+
     if not result.solved:
         print(f"结论     : {who}在 {args.moves} 步以内无法将杀", file=stream)
         print(f"访问节点 : {result.nodes}", file=stream)
+        if args.time:
+            print(f"搜索耗时 : {elapsed:.3f} s", file=stream)
         print("注：这只说明在当前搜索深度内没找到解，不代表该局面不可能将杀。",
               file=stream)
         return
 
     print(f"结论     : {who}可在 {result.mate_in} 步内将杀", file=stream)
     print(f"将杀着法 : {' '.join(m.to_uci() for m in result.moves)}", file=stream)
-    print(f"访问节点 : {result.nodes}", file=stream)
+    print("主线展开 :", file=stream)
 
-    # 走一遍将杀着法以便展示结果局面，随后还原：批量求解时不能污染传入的局面
-    undo = position.make_move(result.moves[0])
-    print(f"将杀局面 : {to_fen(position)}", file=stream)
+    # 逐手走完主线以便展示每一步之后的局面，随后逆序还原：批量求解时不能污染
+    # 传入的局面，否则第二个题目会建立在第一个题目的终局之上。
+    undos = []
+    for index, move in enumerate(result.moves):
+        mover = who if index % 2 == 0 else other
+        undos.append(position.make_move(move))
+        print(f"  {index + 1}. {mover} {move.to_uci():<6s} → {to_fen(position)}",
+              file=stream)
     print(f"终局判定 : {_STATUS_TEXT[position_status(position, rules)]}", file=stream)
+    print(f"访问节点 : {result.nodes}", file=stream)
+    if args.time:
+        print(f"搜索耗时 : {elapsed:.3f} s", file=stream)
     if args.board:
         print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
-    position.unmake_move(undo)
+    for undo in reversed(undos):
+        position.unmake_move(undo)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="chessmatesolver",
         description="国际象棋「N 步以内将杀」求解器"
-                    "（Stage 3：合法性判定、将死/逼和识别与 mate-in-1 求解）",
+                    "（Stage 4：negamax + Alpha-Beta + 迭代加深，可解 mate-in-2）",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
@@ -313,13 +333,17 @@ def build_parser() -> argparse.ArgumentParser:
                            help="统计合法节点数（默认统计伪合法节点数）")
     add_rules_argument(perft_cmd)
 
-    solve = subparsers.add_parser("solve", help="求解「N 步以内将杀」（当前支持 N=1）")
+    solve = subparsers.add_parser(
+        "solve", help=f"求解「N 步以内将杀」（当前支持 N=1..{MAX_SOLVABLE_MOVES}）")
     add_position_arguments(solve)
     add_rules_argument(solve)
     solve.add_argument("--moves", type=int, default=1,
-                       help="限定将杀步数；当前只实现了 1，2 与 3 分别计划在 Stage 4 / 5")
+                       help=f"限定将杀步数（默认 1）；当前支持 1..{MAX_SOLVABLE_MOVES}，"
+                            "mate-in-3 计划在 Stage 5 完成")
     solve.add_argument("--board", action="store_true", help="渲染原始局面与将杀后的局面")
     solve.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")
+    solve.add_argument("--time", action="store_true",
+                       help="额外输出搜索耗时（默认关闭，使输出可逐字节复现）")
     return parser
 
 

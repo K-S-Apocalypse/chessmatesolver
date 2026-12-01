@@ -87,6 +87,35 @@ def generate_legal_moves(
     ]
 
 
+def generate_legal_moves_with_check(
+    position: "Position",
+    rules: Rules = DEFAULT_RULES,
+) -> list[tuple[Move, bool]]:
+    """生成合法着法，并顺带标记每着走完后是否**将军对手**。
+
+    Stage 4 的走法排序（将军着法优先）需要这个标记。之所以不分成两步做：合法性
+    过滤本身就要 make/unmake 一趟，而将军判定同样必须在走完之后的局面上问一次
+    is_in_check——合并到同一对 make/unmake 里，两次 is_attacked 共用一次局面改写。
+    分成两步则要 make/unmake 两趟，白白翻倍。
+
+    注意 `is_in_check(position, side)` 里的 side 是**刚走完的那一方**（其王是否
+    暴露），而 `is_in_check(position)` 问的是新的走子方（是否被将军）。同一次
+    make 之后两次调用，参数不同、含义相反，这是本函数最容易看错的地方。
+
+    与 generate_legal_moves 并列保留、而不是让后者复用前者：标注将军要多做一次
+    is_attacked，只有搜索内部需要它，普通调用方（CLI 的 moves 命令、测试）不该
+    为此付钱。
+    """
+    side = position.side
+    annotated: list[tuple[Move, bool]] = []
+    for move in generate_pseudo_legal_moves(position, rules):
+        undo = position.make_move(move)
+        if not is_in_check(position, side):
+            annotated.append((move, is_in_check(position)))
+        position.unmake_move(undo)
+    return annotated
+
+
 def has_legal_move(position: "Position", rules: Rules = DEFAULT_RULES) -> bool:
     """当前走子方是否存在至少一个合法着法（找到即返回，不构造列表）。"""
     side = position.side

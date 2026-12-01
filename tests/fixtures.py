@@ -141,3 +141,54 @@ BASE_COUNTERS = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 42 99"
 # 过路兵字段的有无对比（棋盘相同）
 EP_NONE = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
 EP_E3 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
+
+# --- Stage 4：mate-in-2 题库（每个都已用本实现探测过答案，非猜测） ----------
+
+# 阶梯杀（两步车杀）：1.Rb7 把黑王锁在第 8 横线，黑方只有 Kg8 一手，2.Ra8#。
+# 这是「第一手不将军」的典型——Rb7 不是将军，排序必须仍把它搜到。
+LADDER_MATE2 = "7k/8/8/8/8/8/1R6/R5K1 w - - 0 1"
+
+# 等着杀：1.Qg5!（**不将军**）之后黑方只有 Kh8 与 f3 两手，两者都被 2.Qg7# 解决。
+# 排局里这类「安静键着」很常见，用来验证搜索没有偷偷退化成「只搜将军着法」。
+QUIET_KEY_MATE2 = "8/7k/5K2/Q7/5p2/8/8/8 w - - 0 1"
+
+# 将军键着的两步杀：1.Qe6+ Ka3 2.Qb3#。与 QUIET_KEY_MATE2 配对，
+# 使「键着是将军」与「键着不是将军」两种情况都有夹具。
+CHECKING_KEY_MATE2 = "8/8/8/7p/8/7Q/k1K5/8 w - - 0 1"
+
+# 逼和陷阱：Qc6?? 会立刻把黑王逼和（d8 王无子可动且未被将军），
+# 正解是 1.Kd6 Ke8 2.Qg8#。用来验证搜索把逼和当成「无解」而不是「取胜」。
+STALEMATE_TRAP_MATE2 = "3k4/8/4K3/8/2Q5/8/8/4p3 w - - 0 1"
+
+# 白方最好也只能逼和（Qg5 就是那手逼和着），两步以内**没有**将杀。
+# 与 STALEMATE_TRAP_MATE2 对照：同样是「存在逼和着法」，一个另有解、一个无解。
+ONLY_STALEMATE = "7p/7k/8/1Q6/8/8/1K6/8 w - - 0 1"
+
+# 黑方先走的两步杀：1...Kg6! 之后白王在 h8 无路可走（g7/h7 都被黑王控制），
+# 白方只能动 c3 的马，2...Re8#。用来验证求解器不假设白方。
+BLACK_MATE2 = "7K/8/8/4r1Pk/8/8/2N5/8 b - - 0 1"
+
+# **只有升变为车才能解出**的两步杀（默认档只升后，会解不出来）：
+#   1.e8=Q?? 是逼和——黑王 h4 的 h5/g5/h3/g4/g3 全被 Qe8 与 Qg2 控制且未被将军；
+#   1.e8=R!  放走 h5，黑方 1...Kh5 之后 2.Rh8#（R 封 h 线，Qg2 封 g 线）。
+# 这是 promotion_full 开关在 mate-in-2 上产生**可观测差异**的实证，
+# 补上了 Stage 3 在 mate-in-1 上穷举搜索也没能找到的那类局面。
+UNDERPROMOTION_MATE2 = "8/4P3/8/K7/7k/8/6Q1/2p5 w - - 0 1"
+
+# 同型的第二个例子：1.c8=Q?? 逼和（Ka7 的 a6/b6/b7 全被 Qc8 与 Rb1 控制），
+# 1.c8=R! 逼出 1...Ka6（b6/b7 被 Rb1 控制）2.Ra8#。
+UNDERPROMOTION_MATE2_B = "8/k1P5/8/8/3K4/8/8/1R2p3 w - - 0 1"
+
+# 两步以内无解的复杂中局：Kiwipete。用来量测剪枝收益（见 tests/test_search.py）
+KIWIPETE_MATE_SEARCH = KIWIPETE
+
+SEARCH_FENS = LEGAL_FENS + (
+    LADDER_MATE2,
+    QUIET_KEY_MATE2,
+    CHECKING_KEY_MATE2,
+    STALEMATE_TRAP_MATE2,
+    ONLY_STALEMATE,
+    BLACK_MATE2,
+    UNDERPROMOTION_MATE2,
+    UNDERPROMOTION_MATE2_B,
+)

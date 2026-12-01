@@ -277,9 +277,11 @@ class TestSolve(unittest.TestCase):
         code, out = run(["solve", "--fen", fixtures.BACK_RANK_MATE1])
         self.assertEqual(code, 0)
         self.assertIn("将杀着法 : a1a8", out)
-        self.assertIn("将杀局面 : " + fixtures.MATED_POSITION, out)
+        self.assertIn("主线展开 :", out)
+        self.assertIn(fixtures.MATED_POSITION, out)
         self.assertIn("已被将杀", out)
-        self.assertIn("访问节点 : 14", out)
+        # 迭代加深第一轮就命中，根节点 + 将杀子节点 + 主线重建时的同一子节点
+        self.assertIn("访问节点 : 3", out)
 
     def test_solves_for_black(self):
         code, out = run(["solve", "--fen", fixtures.BLACK_BACK_RANK_MATE1])
@@ -316,16 +318,59 @@ class TestSolve(unittest.TestCase):
         self.assertIn("♚", out)                 # g8 的黑王，两个局面里都在
         self.assertEqual(out.count("8 │"), 2)
 
-    def test_moves_greater_than_one_exits_with_3_and_says_why(self):
-        """未实现的能力必须显式报告，不能静默按 depth=1 求解。"""
+    def test_moves_three_exits_with_3_and_says_why(self):
+        """未实现的能力必须显式报告，不能静默按 depth=2 求解。"""
         code, out = run(["solve", "--moves", "3", "--fen", fixtures.BACK_RANK_MATE1])
         self.assertEqual(code, 3)
         self.assertIn("尚未实现", out)
-        self.assertIn("Stage 4", out)
+        self.assertIn("Stage 5", out)
         self.assertNotIn("将杀着法", out)
 
-    def test_moves_two_is_also_unsupported(self):
-        self.assertEqual(run(["solve", "--moves", "2"])[0], 3)
+    def test_moves_two_is_supported(self):
+        code, out = run(["solve", "--moves", "2", "--fen", fixtures.LADDER_MATE2])
+        self.assertEqual(code, 0)
+        self.assertIn("白方可在 2 步内将杀", out)
+        self.assertIn("将杀着法 : b2b7 h8g8 a1a8", out)
+
+    def test_mate_in_two_prints_every_half_move_of_the_line(self):
+        """主线展开必须逐半着列出，且交替标注走子方。"""
+        _, out = run(["solve", "--moves", "2", "--fen", fixtures.LADDER_MATE2])
+        self.assertIn("1. 白方 b2b7", out)
+        self.assertIn("2. 黑方 h8g8", out)
+        self.assertIn("3. 白方 a1a8", out)
+        self.assertIn("终局判定 : 已被将杀", out)
+
+    def test_iterative_deepening_reports_the_shortest_mate(self):
+        """一步杀的局面即使给了 --moves 2，也必须报 1 步而不是 2 步。"""
+        _, out = run(["solve", "--moves", "2", "--fen", fixtures.BACK_RANK_MATE1])
+        self.assertIn("白方可在 1 步内将杀", out)
+        self.assertNotIn("2 步内将杀", out)
+
+    def test_stalemate_trap_is_routed_around(self):
+        """Qc6?? 会逼和，输出必须给出绕开它的正解。"""
+        _, out = run(["solve", "--moves", "2", "--fen", fixtures.STALEMATE_TRAP_MATE2])
+        self.assertIn("将杀着法 : e6d6 d8e8 c4g8", out)
+        self.assertNotIn("c4c6", out)
+
+    def test_position_with_only_a_stalemate_reports_no_mate(self):
+        _, out = run(["solve", "--moves", "2", "--fen", fixtures.ONLY_STALEMATE])
+        self.assertIn("无法将杀", out)
+        self.assertNotIn("将杀着法", out)
+
+    def test_underpromotion_mate_needs_the_full_ruleset(self):
+        """默认档只升后，这个局面会报无解；--rules full 才解得出升变为车。"""
+        _, standard = run(["solve", "--moves", "2", "--fen", fixtures.UNDERPROMOTION_MATE2])
+        self.assertIn("无法将杀", standard)
+        _, full = run(["solve", "--moves", "2", "--fen", fixtures.UNDERPROMOTION_MATE2,
+                       "--rules", "full"])
+        self.assertIn("将杀着法 : e7e8r h4h5 e8h8", full)
+
+    def test_time_flag_is_off_by_default_so_output_is_reproducible(self):
+        """examples/solve_output.txt 要能逐字节复现，因此耗时默认不打印。"""
+        _, plain = run(["solve", "--moves", "2", "--fen", fixtures.LADDER_MATE2])
+        self.assertNotIn("搜索耗时", plain)
+        _, timed = run(["solve", "--moves", "2", "--fen", fixtures.LADDER_MATE2, "--time"])
+        self.assertIn("搜索耗时 : ", timed)
 
     def test_moves_zero_is_rejected(self):
         code, err = run_capture_stderr(["solve", "--moves", "0"])

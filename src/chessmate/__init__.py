@@ -3,9 +3,10 @@
 本包为纯逻辑实现，**不依赖任何第三方库**，也**不含图形界面**——可视化通过
 CLI 的 Unicode / ASCII 文本棋盘完成，因此可以在无显示环境下完整测试。
 
-当前进度（Stage 3）：局面状态表示、FEN 解析/序列化、Zobrist 哈希、攻击检测、
-伪合法着法生成、make/unmake、合法性过滤与将死/逼和识别、mate-in-1 求解。
-后续阶段依次加入迭代加深搜索、alpha-beta 剪枝与置换表。
+当前进度（Stage 4）：局面状态表示、FEN 解析/序列化、Zobrist 哈希、攻击检测、
+伪合法着法生成、make/unmake、合法性过滤与将死/逼和识别、mate-in-1 求解、
+negamax + Alpha-Beta + 迭代加深 → mate-in-2。后续阶段加入置换表与走法排序
+（mate-in-3）、王车易位着法生成与完整规则解锁。
 """
 
 from .attack import attack_map, is_attacked, is_in_check, piece_attacks
@@ -23,6 +24,7 @@ from .fen import START_FEN, FenError, parse_fen, to_fen
 from .legal import (
     Status,
     generate_legal_moves,
+    generate_legal_moves_with_check,
     has_legal_move,
     is_checkmate,
     is_legal,
@@ -45,9 +47,18 @@ from .rules import (
     STANDARD_RULES,
     Rules,
 )
+from .search import (
+    DRAW_SCORE,
+    MATE_SCORE,
+    MAX_PLY,
+    MateSearch,
+    moves_needed_to_plies,
+    order_moves,
+    solve_mate,
+)
 from .solver import MateResult, solve_mate_in_one
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "BLACK",
@@ -76,6 +87,7 @@ __all__ = [
     "perft",
     "Status",
     "generate_legal_moves",
+    "generate_legal_moves_with_check",
     "has_legal_move",
     "is_checkmate",
     "is_legal",
@@ -85,6 +97,13 @@ __all__ = [
     "status",
     "MateResult",
     "solve_mate_in_one",
+    "DRAW_SCORE",
+    "MATE_SCORE",
+    "MAX_PLY",
+    "MateSearch",
+    "moves_needed_to_plies",
+    "order_moves",
+    "solve_mate",
     "DEFAULT_RULES",
     "FULL_RULES",
     "SIMPLE_RULES",
