@@ -84,6 +84,54 @@ VALID_FENS = MOVEGEN_FENS + (
     FOUR_FIELDS,          # 缺省计数字段
 )
 
+# --- Stage 3：合法性过滤与终局判定 --------------------------------------
+
+# **吃过路兵会暴露己方王**：黑方 ...exd3 e.p. 之后 d4 与 e4 两格同时清空，
+# 第 4 横线被打开，a4 的黑王暴露在 h4 白后的射程下。这是「静态钉分析」最容易
+# 漏掉的一种非法着法，本项目的 make/unmake 过滤天然覆盖它。
+# 伪合法列表含 e4d3，合法列表必须不含。
+EP_REVEALS_CHECK = "8/8/8/8/k2Pp2Q/8/8/3K4 b - d3 0 1"
+
+# 绝对钉：e2 白马被 e8 黑车钉在 e1 白王前面，马的全部 6 个着法都非法
+PINNED_KNIGHT = "k3r3/8/8/8/8/8/4N3/4K3 w - - 0 1"
+
+# 双将：Nf6 与 Bh5 同时将军 e8 黑王。黑方 d7 马可以吃掉 f6 的马（伪合法），
+# 但吃掉后 Bh5 仍在将军，因此非法——双将之下只有动王合法。
+DOUBLE_CHECK = "4k3/3n4/5N2/7B/8/8/8/4K3 b - - 0 1"
+
+# 逼和：黑王 h8 未被将军但无处可走（g7/h7/g8 全被白后与白王控制）
+STALEMATE_POSITION = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"
+
+# 已被将杀的局面（BACK_RANK_MATE1 走完 Ra8# 之后的结果）
+MATED_POSITION = "R5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 1 1"
+
+# --- Stage 3：一步杀题库（每个都已用本实现探测过答案，非猜测） ------------
+
+# 黑方的一步杀：Ra1#。与 BACK_RANK_MATE1 互为镜像，用来验证求解器不假设白方
+BLACK_BACK_RANK_MATE1 = "r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1"
+
+# 升变杀：a7a8=Q#。白王 d6 封住 c7/d7/e7，新后封住第 8 横线
+PROMOTION_MATE1 = "3k4/P7/3K4/8/8/8/8/8 w - - 0 1"
+
+# 后杀：Qd8#。黑王 g8 被己方 f7/g7/h7 三兵封住退路
+QUEEN_BOX_MATE1 = "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1"
+
+# 车杀：Ra8#。同时检验「王不能走到与敌王相邻的格子」（Kg7/Kh7 非法）
+ROOK_KING_MATE1 = "7k/8/6K1/8/8/8/8/R7 w - - 0 1"
+
+# 所有 Stage 3 合法性测试都要遍历的局面
+LEGAL_FENS = MOVEGEN_FENS + (
+    EP_REVEALS_CHECK,
+    PINNED_KNIGHT,
+    DOUBLE_CHECK,
+    STALEMATE_POSITION,
+    MATED_POSITION,
+    BLACK_BACK_RANK_MATE1,
+    PROMOTION_MATE1,
+    QUEEN_BOX_MATE1,
+    ROOK_KING_MATE1,
+)
+
 # 用于「单字段敏感性」测试的一组变体：棋盘完全相同，只改一个局外字段
 BASE = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
 BASE_CASTLING_K = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w K - 0 1"

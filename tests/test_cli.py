@@ -222,5 +222,156 @@ class TestPerft(unittest.TestCase):
         self.assertEqual(perft_table(out), {})
 
 
+class TestLegalSwitch(unittest.TestCase):
+    """--legal 把 moves / perft 从伪合法切到合法。"""
+
+    def test_moves_legal_filters_the_en_passant_that_reveals_check(self):
+        fen = fixtures.EP_REVEALS_CHECK
+        _, pseudo = run(["moves", "--fen", fen])
+        _, legal = run(["moves", "--fen", fen, "--legal"])
+        self.assertIn("伪合法着法 7 个", pseudo)
+        self.assertIn("e4d3", pseudo)
+        self.assertIn("合法着法 6 个", legal)
+        self.assertNotIn("e4d3", legal)
+
+    def test_moves_legal_label_differs_from_pseudo_legal(self):
+        """标签必须跟着变，否则输出会谎报自己统计的是什么。"""
+        _, pseudo = run(["moves", "--fen", fixtures.START])
+        _, legal = run(["moves", "--fen", fixtures.START, "--legal"])
+        self.assertIn("伪合法着法", pseudo)
+        self.assertNotIn("伪合法着法", legal)
+        self.assertIn("合法着法 20 个", legal)
+
+    def test_perft_legal_reproduces_the_published_value_at_depth_four(self):
+        """perft --legal --depth 4 必须打出公布的合法值 197281。
+
+        这是整条 CLI 链路上最有说服力的一行输出：评阅者不需要读代码就能核对。
+        伪合法值是 197742，差 461，两者绝不能混。
+        """
+        code, out = run(["perft", "--legal", "--depth", "4"])
+        self.assertEqual(code, 0)
+        self.assertEqual(perft_table(out), {1: 20, 2: 400, 3: 8902, 4: 197281})
+        self.assertIn("合法", out)
+
+    def test_perft_legal_note_says_legal_not_pseudo_legal(self):
+        _, legal = run(["perft", "--legal", "--depth", "1"])
+        _, pseudo = run(["perft", "--depth", "1"])
+        self.assertIn("**合法**节点数", legal)
+        self.assertIn("**伪合法**节点数", pseudo)
+
+    def test_perft_legal_is_smaller_than_pseudo_legal_at_depth_four(self):
+        _, pseudo = run(["perft", "--depth", "4"])
+        _, legal = run(["perft", "--legal", "--depth", "4"])
+        self.assertEqual(perft_table(pseudo)[4] - perft_table(legal)[4], 461)
+
+
+class TestSolve(unittest.TestCase):
+    def test_defaults_to_the_start_position_and_finds_nothing(self):
+        code, out = run(["solve"])
+        self.assertEqual(code, 0)
+        self.assertIn("输入 FEN : " + fixtures.START, out)
+        self.assertIn("无法将杀", out)
+        self.assertIn("访问节点 : 21", out)
+
+    def test_solves_the_back_rank_mate(self):
+        code, out = run(["solve", "--fen", fixtures.BACK_RANK_MATE1])
+        self.assertEqual(code, 0)
+        self.assertIn("将杀着法 : a1a8", out)
+        self.assertIn("将杀局面 : " + fixtures.MATED_POSITION, out)
+        self.assertIn("已被将杀", out)
+        self.assertIn("访问节点 : 14", out)
+
+    def test_solves_for_black(self):
+        code, out = run(["solve", "--fen", fixtures.BLACK_BACK_RANK_MATE1])
+        self.assertEqual(code, 0)
+        self.assertIn("黑方", out)
+        self.assertIn("将杀着法 : a8a1", out)
+
+    def test_reports_the_position_status_before_solving(self):
+        _, stalemate = run(["solve", "--fen", fixtures.STALEMATE_POSITION])
+        self.assertIn("已被逼和", stalemate)
+        _, check = run(["solve", "--fen", fixtures.DOUBLE_CHECK])
+        self.assertIn("被将军", check)
+        _, mated = run(["solve", "--fen", fixtures.MATED_POSITION])
+        self.assertIn("已被将杀", mated)
+
+    def test_no_solution_does_not_claim_impossibility(self):
+        """无解的措辞必须限定在当前深度内，不能说成「不可能将杀」。"""
+        _, out = run(["solve", "--fen", fixtures.START])
+        self.assertIn("无法将杀", out)
+        self.assertIn("不代表该局面不可能将杀", out)
+        self.assertNotIn("将杀着法", out)
+
+    def test_board_flag_renders_both_positions(self):
+        _, without = run(["solve", "--fen", fixtures.BACK_RANK_MATE1])
+        _, with_board = run(["solve", "--fen", fixtures.BACK_RANK_MATE1, "--board"])
+        self.assertNotIn("+---", without)
+        # 每个 ASCII 棋盘有两道边框，两个棋盘共 4 道；"8 | " 每盘一次，共 2 次
+        self.assertEqual(with_board.count("+---"), 4)
+        self.assertEqual(with_board.count("8 | "), 2)
+
+    def test_board_flag_with_unicode_does_not_render_ascii_borders(self):
+        _, out = run(["solve", "--fen", fixtures.BACK_RANK_MATE1, "--board", "--unicode"])
+        self.assertNotIn("+---", out)
+        self.assertIn("♚", out)                 # g8 的黑王，两个局面里都在
+        self.assertEqual(out.count("8 │"), 2)
+
+    def test_moves_greater_than_one_exits_with_3_and_says_why(self):
+        """未实现的能力必须显式报告，不能静默按 depth=1 求解。"""
+        code, out = run(["solve", "--moves", "3", "--fen", fixtures.BACK_RANK_MATE1])
+        self.assertEqual(code, 3)
+        self.assertIn("尚未实现", out)
+        self.assertIn("Stage 4", out)
+        self.assertNotIn("将杀着法", out)
+
+    def test_moves_two_is_also_unsupported(self):
+        self.assertEqual(run(["solve", "--moves", "2"])[0], 3)
+
+    def test_moves_zero_is_rejected(self):
+        code, err = run_capture_stderr(["solve", "--moves", "0"])
+        self.assertEqual(code, 3)
+        self.assertIn("正整数", err)
+
+    def test_negative_moves_is_rejected(self):
+        self.assertEqual(run_capture_stderr(["solve", "--moves", "-1"])[0], 3)
+
+    def test_invalid_fen_returns_1(self):
+        code, out = run(["solve", "--fen", "not-a-fen"])
+        self.assertEqual(code, 1)
+        self.assertIn("[非法 FEN]", out)
+
+    def test_missing_file_returns_2(self):
+        code, err = run_capture_stderr(
+            ["solve", "--file", str(EXAMPLES_FILE.parent / "no_such_file.fen")])
+        self.assertEqual(code, 2)
+        self.assertIn("找不到文件", err)
+
+    def test_batch_solve_continues_past_a_bad_fen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "puzzles.fen"
+            path.write_text(
+                f"{fixtures.BACK_RANK_MATE1}\n"
+                f"# 一行注释\n"
+                f"broken-fen\n"
+                f"{fixtures.START}\n",
+                encoding="utf-8",
+            )
+            code, out = run(["solve", "--file", str(path)])
+        self.assertEqual(code, 1)                       # 有一个坏 FEN
+        self.assertIn("将杀着法 : a1a8", out)
+        self.assertIn("[非法 FEN]", out)
+        self.assertIn("共 3 个局面", out)
+        self.assertIn("失败 1 个", out)
+
+    def test_rules_switch_is_accepted_by_solve(self):
+        code, out = run(["solve", "--fen", fixtures.PROMOTION_MATE1, "--rules", "full"])
+        self.assertEqual(code, 0)
+        self.assertIn("将杀着法 : a7a8q", out)
+
+    def test_help_mentions_solve(self):
+        _, out = run([])
+        self.assertIn("solve", out)
+
+
 if __name__ == "__main__":
     unittest.main()
