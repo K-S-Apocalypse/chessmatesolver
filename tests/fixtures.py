@@ -192,3 +192,37 @@ SEARCH_FENS = LEGAL_FENS + (
     UNDERPROMOTION_MATE2,
     UNDERPROMOTION_MATE2_B,
 )
+
+# --- SAN 记谱：消歧夹具（同种棋子能走到同一格，必须写出出发格） -------------
+# 消歧规则是「够用就好」：先试直线，再试横线，都不够才写完整格名。
+# 这三个局面各隔离一档，且都探测过——非走子方没有被将军，是可达局面。
+
+# 两车同在 a 线：Ra4 有两个来源，用横线区分 -> R1a4 / R8a4
+TWO_ROOKS_SAME_FILE = "R7/8/8/8/8/7k/8/R6K w - - 0 1"
+
+# 两车同在第 8 横线：Rb8 有两个来源，用直线区分 -> Rab8+ / Reb8+
+TWO_ROOKS_SAME_RANK = "R3R3/8/8/8/8/8/8/1k5K w - - 0 1"
+
+# 三匹马都能到 d4，且直线与横线各有一对重复 -> Nb3d4 / N5d4 / Nfd4
+THREE_KNIGHTS = "7k/8/8/1N6/8/1N3N2/8/7K w - - 0 1"
+
+DISAMBIGUATION_FENS = (
+    TWO_ROOKS_SAME_FILE,
+    TWO_ROOKS_SAME_RANK,
+    THREE_KNIGHTS,
+)
+
+# 记谱测试要遍历的局面：只收「合法且非走子方未被将军」的正常局面。
+# KING_CAPTURABLE 这类刻意构造的非法局面不在其中——它的 SAN 会写成吃王，
+# 没有记谱学意义。
+NOTATION_FENS = (
+    START,
+    KIWIPETE,
+    BACK_RANK_MATE1,
+    BLACK_EP_CAPTURE,
+    CASTLING_BOTH_SIDES,
+    PROMOTION_PENDING,
+    PROMOTION_WITH_CAPTURE,
+    PAWN_TWO_CAPTURES,
+    BASE_COUNTERS,
+) + DISAMBIGUATION_FENS

@@ -7,7 +7,7 @@
 因此 to_uci() 无需为易位写特例，且与主流引擎的 UCI 输出一致，便于交叉验证。
 
 SAN 记谱（如 "Nf3+"、"exd5"）需要局面信息来消歧与判断将军，依赖着法生成，
-留到 Stage 3 之后在 notation.py 中实现。
+因此不在本模块，而在 notation.py 中实现——这样 Move 才能保持纯数据。
 """
 
 from __future__ import annotations

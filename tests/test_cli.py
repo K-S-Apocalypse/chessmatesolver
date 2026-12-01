@@ -242,6 +242,17 @@ class TestLegalSwitch(unittest.TestCase):
         self.assertNotIn("伪合法着法", legal)
         self.assertIn("合法着法 20 个", legal)
 
+    def test_moves_legal_prints_san_but_pseudo_legal_does_not(self):
+        """SAN 只在 --legal 下给出：消歧的候选集必须是合法着法集合。
+
+        伪合法列表里含送将着法，拿它消歧会凭空多出竞争者，写出不存在的 `Rad8`。
+        """
+        _, pseudo = run(["moves", "--fen", fixtures.BLACK_EP_CAPTURE])
+        _, legal = run(["moves", "--fen", fixtures.BLACK_EP_CAPTURE, "--legal"])
+        self.assertNotIn("SAN:", pseudo)
+        self.assertIn("SAN:", legal)
+        self.assertIn("dxe3", legal)          # 吃过路兵记作兵吃子，带出发直线
+
     def test_perft_legal_reproduces_the_published_value_at_depth_four(self):
         """perft --legal --depth 4 必须打出公布的合法值 197281。
 
@@ -276,7 +287,8 @@ class TestSolve(unittest.TestCase):
     def test_solves_the_back_rank_mate(self):
         code, out = run(["solve", "--fen", fixtures.BACK_RANK_MATE1])
         self.assertEqual(code, 0)
-        self.assertIn("将杀着法 : a1a8", out)
+        self.assertIn("将杀着法 : 1. Ra8#", out)
+        self.assertIn("UCI: a1a8", out)
         self.assertIn("主线展开 :", out)
         self.assertIn(fixtures.MATED_POSITION, out)
         self.assertIn("已被将杀", out)
@@ -287,7 +299,14 @@ class TestSolve(unittest.TestCase):
         code, out = run(["solve", "--fen", fixtures.BLACK_BACK_RANK_MATE1])
         self.assertEqual(code, 0)
         self.assertIn("黑方", out)
-        self.assertIn("将杀着法 : a8a1", out)
+        self.assertIn("将杀着法 : 1... Ra1#", out)
+        self.assertIn("UCI: a8a1", out)
+
+    def test_san_and_uci_are_both_printed(self):
+        """SAN 给人读、UCI 给机器核对，两者都要出现，不做成二选一的开关。"""
+        _, out = run(["solve", "--fen", fixtures.BACK_RANK_MATE1])
+        self.assertIn("将杀着法 : 1. Ra8#", out)
+        self.assertIn("UCI: a1a8", out)
 
     def test_reports_the_position_status_before_solving(self):
         _, stalemate = run(["solve", "--fen", fixtures.STALEMATE_POSITION])
@@ -330,14 +349,18 @@ class TestSolve(unittest.TestCase):
         code, out = run(["solve", "--moves", "2", "--fen", fixtures.LADDER_MATE2])
         self.assertEqual(code, 0)
         self.assertIn("白方可在 2 步内将杀", out)
-        self.assertIn("将杀着法 : b2b7 h8g8 a1a8", out)
+        self.assertIn("将杀着法 : 1. Rb7 Kg8 2. Ra8#", out)
+        self.assertIn("UCI: b2b7 h8g8 a1a8", out)
 
     def test_mate_in_two_prints_every_half_move_of_the_line(self):
-        """主线展开必须逐半着列出，且交替标注走子方。"""
+        """主线展开必须逐半着列出，交替标注走子方，并同时给出 SAN 与 UCI。"""
         _, out = run(["solve", "--moves", "2", "--fen", fixtures.LADDER_MATE2])
-        self.assertIn("1. 白方 b2b7", out)
-        self.assertIn("2. 黑方 h8g8", out)
-        self.assertIn("3. 白方 a1a8", out)
+        self.assertIn("1. 白方 Rb7", out)
+        self.assertIn("2. 黑方 Kg8", out)
+        self.assertIn("3. 白方 Ra8#", out)
+        self.assertIn("(b2b7)", out)
+        self.assertIn("(h8g8)", out)
+        self.assertIn("(a1a8)", out)
         self.assertIn("终局判定 : 已被将杀", out)
 
     def test_iterative_deepening_reports_the_shortest_mate(self):
@@ -349,7 +372,8 @@ class TestSolve(unittest.TestCase):
     def test_stalemate_trap_is_routed_around(self):
         """Qc6?? 会逼和，输出必须给出绕开它的正解。"""
         _, out = run(["solve", "--moves", "2", "--fen", fixtures.STALEMATE_TRAP_MATE2])
-        self.assertIn("将杀着法 : e6d6 d8e8 c4g8", out)
+        self.assertIn("将杀着法 : 1. Kd6 Ke8 2. Qg8#", out)
+        self.assertIn("UCI: e6d6 d8e8 c4g8", out)
         self.assertNotIn("c4c6", out)
 
     def test_position_with_only_a_stalemate_reports_no_mate(self):
@@ -363,7 +387,8 @@ class TestSolve(unittest.TestCase):
         self.assertIn("无法将杀", standard)
         _, full = run(["solve", "--moves", "2", "--fen", fixtures.UNDERPROMOTION_MATE2,
                        "--rules", "full"])
-        self.assertIn("将杀着法 : e7e8r h4h5 e8h8", full)
+        self.assertIn("将杀着法 : 1. e8=R Kh5 2. Rh8#", full)
+        self.assertIn("UCI: e7e8r h4h5 e8h8", full)
 
     def test_time_flag_is_off_by_default_so_output_is_reproducible(self):
         """examples/solve_output.txt 要能逐字节复现，因此耗时默认不打印。"""
@@ -403,7 +428,7 @@ class TestSolve(unittest.TestCase):
             )
             code, out = run(["solve", "--file", str(path)])
         self.assertEqual(code, 1)                       # 有一个坏 FEN
-        self.assertIn("将杀着法 : a1a8", out)
+        self.assertIn("将杀着法 : 1. Ra8#", out)
         self.assertIn("[非法 FEN]", out)
         self.assertIn("共 3 个局面", out)
         self.assertIn("失败 1 个", out)
@@ -411,7 +436,8 @@ class TestSolve(unittest.TestCase):
     def test_rules_switch_is_accepted_by_solve(self):
         code, out = run(["solve", "--fen", fixtures.PROMOTION_MATE1, "--rules", "full"])
         self.assertEqual(code, 0)
-        self.assertIn("将杀着法 : a7a8q", out)
+        self.assertIn("将杀着法 : 1. a8=Q#", out)
+        self.assertIn("UCI: a7a8q", out)
 
     def test_help_mentions_solve(self):
         _, out = run([])

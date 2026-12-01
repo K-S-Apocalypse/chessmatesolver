@@ -3,9 +3,17 @@
 
 当前进度（Stage 4）：
     show   解析 FEN、渲染棋盘、输出规范化 FEN 与 Zobrist 键
-    moves  列出某局面的全部着法（伪合法，或加 --legal 只列合法着法）
+    moves  列出某局面的全部着法（伪合法，或加 --legal 只列合法着法并附 SAN）
     perft  统计着法树各层的节点数并计时——着法生成器的标准自检手段
     solve  求解「N 步以内将杀」；N=1、2 已实现，N=3 待 Stage 5
+
+记谱约定：着法**同时**给出 SAN（人类读的棋谱，如 `Nc3`、`Qg7#`）与 UCI（机器读的
+坐标串，如 `b1c3`）。SAN 便于人看，UCI 便于与测试夹具、外部引擎逐字对照，两者
+缺一不可，因此不做成开关。
+
+**界面层的接缝**：本文件只负责「解析参数 → 调用 chessmate 包 → 把返回的字符串
+打印到 stream」。全部计算与文本生成都在 `chessmate` 包内完成且**不含任何 I/O**，
+因此换成图形界面时，需要重写的只有本文件里的 print 语句，核心逻辑一行都不用动。
 
 退出码约定（写在这里而不是散落在各函数里，便于测试与脚本化调用）：
     0  正常完成（包括「求解得出无解」——那是一个有效结论，不是错误）
@@ -37,6 +45,7 @@ from chessmate.legal import (  # noqa: E402
     status as position_status,
 )
 from chessmate.movegen import generate_pseudo_legal_moves, perft  # noqa: E402
+from chessmate.notation import to_san, to_score  # noqa: E402
 from chessmate.position import PositionError  # noqa: E402
 from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # noqa: E402
 from chessmate.search import solve_mate  # noqa: E402
@@ -170,6 +179,11 @@ def cmd_moves(args: argparse.Namespace, stream) -> int:
             print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
         print(f"{label} {len(moves)} 个（规则集 {args.rules}）:", file=stream)
         print("  " + " ".join(m.to_uci() for m in moves), file=stream)
+        if args.legal:
+            # SAN 只在 --legal 下给出：它的消歧要以「合法着法集合」为候选集，
+            # 伪合法列表里含送将着法，拿来消歧会凭空多出竞争者。
+            print("  SAN: " + " ".join(to_san(position, m, rules) for m in moves),
+                  file=stream)
 
     return 1 if failures else 0
 
@@ -271,7 +285,10 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream
         return
 
     print(f"结论     : {who}可在 {result.mate_in} 步内将杀", file=stream)
-    print(f"将杀着法 : {' '.join(m.to_uci() for m in result.moves)}", file=stream)
+    # SAN 是人类读的棋谱（1. Rb7 Kg8 2. Ra8#），UCI 是机器读的坐标串。两者都输出：
+    # 前者给学习者看，后者让评阅者能与测试夹具、外部引擎逐字对照。
+    print(f"将杀着法 : {to_score(position, result.moves, rules)}", file=stream)
+    print(f"           UCI: {' '.join(m.to_uci() for m in result.moves)}", file=stream)
     print("主线展开 :", file=stream)
 
     # 逐手走完主线以便展示每一步之后的局面，随后逆序还原：批量求解时不能污染
@@ -279,8 +296,10 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream
     undos = []
     for index, move in enumerate(result.moves):
         mover = who if index % 2 == 0 else other
+        # SAN 必须在 make_move **之前**算：它要读出发格上是什么子，走完就读不到了
+        san = to_san(position, move, rules)
         undos.append(position.make_move(move))
-        print(f"  {index + 1}. {mover} {move.to_uci():<6s} → {to_fen(position)}",
+        print(f"  {index + 1}. {mover} {san:<7s} ({move.to_uci()}) → {to_fen(position)}",
               file=stream)
     print(f"终局判定 : {_STATUS_TEXT[position_status(position, rules)]}", file=stream)
     print(f"访问节点 : {result.nodes}", file=stream)
