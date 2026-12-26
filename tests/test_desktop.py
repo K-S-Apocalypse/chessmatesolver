@@ -109,6 +109,36 @@ class TestWindow(unittest.TestCase):
             time.sleep(.01)
         self.assertIsNone(app.jobs.future, app.message.cget("text"))
 
+    def test_optional_rating_keeps_solution(self):
+        app = self.app
+        app.fen.set(BRANCH_FEN)
+        self.assertFalse(app.difficulty_enabled.get())
+        with patch("chessmate_gui.app.estimate_difficulty") as quick, \
+                patch.object(app.jobs, "start_rating") as detailed:
+            app.solve()
+            self.wait_for_result(app)
+            quick.assert_not_called()
+            detailed.assert_not_called()
+        solution = app.frames
+        app.jump(1)
+        app.rating_toggle.invoke()
+        self.wait_for_result(app)
+        self.assertTrue(app.rating.complete)
+        self.assertIs(solution, app.frames)
+        self.assertEqual(app.index, 1)
+        app.rating_toggle.invoke()
+        self.assertIsNone(app.rating)
+        self.assertFalse(app.rating_label.cget("text"))
+        app.rating_toggle.invoke()
+        self.assertTrue(app.scoring)
+        app.rating_toggle.invoke()
+        self.assertFalse(app.scoring)
+        self.assertIsNone(app.jobs.future)
+        self.assertIsNone(app.rating)
+        self.assertIs(solution, app.frames)
+        app.fen.set("bad")
+        self.assertIsNone(app.rating_source)
+
     def test_window_switch_defenses(self):
         app = self.app
         app.fen.set(BRANCH_FEN)

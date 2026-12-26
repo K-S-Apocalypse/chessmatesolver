@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from threading import Event
 from time import perf_counter
 
+from chessmate.difficulty import estimate_difficulty
 from chessmate.legal import generate_legal_moves, status, Status
 from chessmate.move import Move
 from chessmate.notation import to_san
@@ -85,6 +86,12 @@ class Jobs:
         self.discard()
         self.stop = Event()
         self.future = self.pool.submit(analyze, position, depth, rules, limit, self.stop)
+
+    def start_rating(self, position, result, rules, limit):
+        self.discard()
+        self.stop = Event()
+        self.future = self.pool.submit(estimate_difficulty, position.copy(), result, rules,
+                                       time_limit=limit, cancel=self.stop)
 
     def close(self):
         self.discard()

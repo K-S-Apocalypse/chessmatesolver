@@ -40,6 +40,7 @@ if _SRC not in sys.path:
 
 from chessmate import __version__  # noqa: E402
 from chessmate.constants import WHITE  # noqa: E402
+from chessmate.difficulty import estimate_difficulty  # noqa: E402
 from chessmate.fen import START_FEN, FenError, parse_fen, to_fen  # noqa: E402
 from chessmate.legal import (  # noqa: E402
     Status,
@@ -52,6 +53,7 @@ from chessmate.notation import to_san, to_score  # noqa: E402
 from chessmate.position import PositionError  # noqa: E402
 from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # noqa: E402
 from chessmate.search import SearchStopped, solve_mate  # noqa: E402
+from chessmate.solver import MateResult  # noqa: E402
 from chessmate.validation import load_pieces, load_position  # noqa: E402
 
 _RULE_PRESETS = {"standard": DEFAULT_RULES, "full": FULL_RULES, "simple": SIMPLE_RULES}
@@ -265,8 +267,9 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
             print(f"未搜索   : 上限 {args.moves} 步（规则集 {args.rules}）", file=stream)
             failures += 1
             continue
+        solution = None
         try:
-            solve_one(position, fen, rules, args, stream)
+            solution = solve_one(position, fen, rules, args, stream)
         except SearchStopped as exc:
             if exc.reason == "cancelled":
                 print("搜索已取消，目标深度结论未知。", file=stream)
@@ -276,6 +279,20 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
         except KeyboardInterrupt:
             print("搜索已取消，目标深度结论未知。", file=stream)
             return 130
+        if args.difficulty:
+            if solution is None:
+                print("练习难度 : 暂无法评分", file=stream)
+                continue
+            result, elapsed = solution
+            remaining = None if args.limit is None else max(0, args.limit - elapsed)
+            try:
+                rating = estimate_difficulty(position, result, rules, time_limit=remaining)
+            except KeyboardInterrupt:
+                print("评分已取消，已给出的将杀结论仍然有效。", file=stream)
+                return 130
+            title = "预估难度" if rating.complete else "难度初估（评分超时）"
+            print(f"{title} : {rating.summary()}", file=stream)
+            print(rating.describe(), file=stream)
 
     if len(targets) > 1:
         print("-" * 40, file=stream)
@@ -284,8 +301,9 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
     return 1 if failures else 4 if timed_out else 0
 
 
-def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream) -> None:
-    """输出单个局面的求解过程与结论。"""
+def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace,
+              stream) -> tuple[MateResult, float] | None:
+    """输出求解过程与结论。有解时返回主线及搜索耗时，供可选的难度分析使用。"""
     current = position_status(position, rules)
     who = "白方" if position.side == WHITE else "黑方"
     other = "黑方" if position.side == WHITE else "白方"
@@ -338,6 +356,7 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream
         print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
     for undo in reversed(undos):
         position.unmake_move(undo)
+    return result, elapsed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -395,6 +414,8 @@ def build_parser() -> argparse.ArgumentParser:
     budget.add_argument("--no-limit", dest="limit", action="store_const", const=None,
                         help="不限时，仍按步数上限搜索。按 Ctrl+C 取消")
     solve.add_argument("--board", action="store_true", help="渲染原始局面与将杀后的局面")
+    solve.add_argument("--difficulty", action="store_true",
+                       help="估算整题练习难度，显示百分制、星级和各项依据。额外分析使用每题剩余时间")
     solve.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")
     solve.add_argument("--time", action="store_true",
                        help="额外输出搜索耗时（默认关闭，使输出可逐字节复现）")
