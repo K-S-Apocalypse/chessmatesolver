@@ -237,8 +237,9 @@ class App:
                 self.rating_label.pack(side="left")
             return
         title = "整题难度" if rating.complete else "整题初估"
+        detail = f"Lichess ≈ {rating.lichess_rating}" if rating.lichess_rating is not None else note
         self.rating_label.configure(text=f"{title}  {rating.score}/100  ·  {rating.level}\n"
-                                         f"{rating.star_text}  {note}")
+                                         f"{rating.star_text}  {detail}")
         self.rating_label.pack(side="left")
         self.rating_details.pack(side="right")
 

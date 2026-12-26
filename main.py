@@ -415,7 +415,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="不限时，仍按步数上限搜索。按 Ctrl+C 取消")
     solve.add_argument("--board", action="store_true", help="渲染原始局面与将杀后的局面")
     solve.add_argument("--difficulty", action="store_true",
-                       help="估算整题练习难度，显示百分制、星级和各项依据。额外分析使用每题剩余时间")
+                       help="显示难度、星级和各项依据。full 规则下额外估计 Lichess 题目分，共用每题限时")
     solve.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")
     solve.add_argument("--time", action="store_true",
                        help="额外输出搜索耗时（默认关闭，使输出可逐字节复现）")

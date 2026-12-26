@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 from threading import Event
 from time import monotonic
 
+from .calibration import features, predict_rating
 from .constants import EMPTY, QUEEN
 from .legal import generate_legal_moves, generate_legal_moves_with_check
 from .move import Move
 from .notation import to_san
 from .position import Position
-from .rules import DEFAULT_RULES, Rules
+from .rules import DEFAULT_RULES, FULL_RULES, Rules
 from .search import MateSearch, SearchStopped
 from .solver import MateResult
 
@@ -31,6 +32,7 @@ class Difficulty:
 
     factors: tuple[Factor, ...]
     stopped: str | None = None
+    lichess_rating: int | None = None
 
     @property
     def complete(self) -> bool:
@@ -64,6 +66,9 @@ class Difficulty:
             lines.append(f"{factor.name}  {value}  ·  {factor.reason}")
         if not self.complete:
             lines.append("初估按已知项目折算为百分制，未核对的项目不计入。")
+        if self.lichess_rating is not None:
+            lines.append(f"\nLichess 题目参考分（实验）约 {self.lichess_rating}")
+            lines.append("180 道留出题的平均绝对误差约 249 分，三步杀误差较大。")
         return "\n".join(lines)
 
 
@@ -205,7 +210,12 @@ def estimate_difficulty(
         others = [move for move in candidates if move != first]
         winning = 1 + len(_winning_moves(pos, others, mate_in, search))
         defenses = _defenses(pos, first, mate_in, search)
+        rating = Difficulty(known + (_uniqueness(len(candidates), winning), defenses))
+        # The training corpus uses standard chess with all four promotions.
+        if rules == FULL_RULES:
+            values = features(pos, result.moves, rating.score)
+            rating = replace(rating, lichess_rating=predict_rating(values))
         search.check_stop()
     except SearchStopped as exc:
         return Difficulty(known + pending, stopped=exc.reason)
-    return Difficulty(known + (_uniqueness(len(candidates), winning), defenses))
+    return rating
