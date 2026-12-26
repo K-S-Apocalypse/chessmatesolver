@@ -56,7 +56,9 @@ python main.py solve --difficulty --fen "8/4P3/8/K7/7k/8/6Q1/8 w - - 0 1"
 python main.py solve --difficulty --file examples/mate_in_two.fen --moves 2
 ```
 
-[评分模块](src/chessmate/difficulty.py)按下表加分。分数越高，预计练习难度越大。权重是设计假设，尚未用真人答题记录校准，不能换算为 Elo。
+使用 `full` 规则时，完整分析还会给出 **Lichess 题目参考分**。该分数由本地模型估计，无需联网。模型用 360 道 [Lichess 公开题目](https://database.lichess.org/#puzzles)拟合，在另外 180 道题上的平均绝对误差约为 249 个评分点。三步杀的误差约为 300 点，尤其容易低估高难度题。详见[校准报告与复现步骤](docs/difficulty_calibration.md)。
+
+[评分模块](src/chessmate/difficulty.py)保留独立的百分制和星级，按下表加分。分数越高，预计练习难度越大。六项权重属于设计假设。Lichess 参考分还结合了其他局面特征，不能从百分制直接换算，也不能推断个人棋力。
 
 | 项目 | 上限 | 计分方式 |
 | --- | ---: | --- |
@@ -686,6 +688,7 @@ chessmatesolver/
 │   ├── solver.py           MateResult 与 mate-in-1 暴力求解器（现为测试参照）
 │   ├── search.py           negamax + Alpha-Beta + 迭代加深、置换表、超时和取消
 │   ├── difficulty.py       将杀练习难度、等长首着统计与防守变化分析
+│   ├── calibration.py      用局面和主线特征估计 Lichess 题目分
 │   └── notation.py         SAN 标准代数记谱（消歧、将军/将杀后缀、PGN 回合号）
 ├── src/chessmate_gui/      Tkinter 窗口、棋盘、摆棋编辑器与回放模型
 ├── gui.py                  桌面入口
@@ -730,7 +733,7 @@ chessmatesolver/
 [Stockfish](https://github.com/official-stockfish/Stockfish) 用于外部核验，不随源代码分发。
 
 本轮使用 OpenAI Codex 阅读既有实现、扩充题库、修复回放与 CLI 提示、编写测试和整理实测报告。
-练习难度模块及其桌面端和命令行接入也由 Codex 协助编写。已有求解验证报告不涵盖难度估计。
+Codex 还协助编写练习难度模块、接入桌面端和命令行，并从 Lichess 公开题库抽样、拟合模型、复跑评分和整理[难度评估](docs/difficulty_calibration.md)。
 [协作记录](docs/ai_collaboration.md)列出了问题、改动和复核方法。
 项目作者提出支持任意自定义题目、在三步内给出最短强制杀法或限深无解的目标，确认优先推进求解和验证、暂缓打包。其他个人实现、审查经历和此前使用的工具仍需作者据实补充。
 
