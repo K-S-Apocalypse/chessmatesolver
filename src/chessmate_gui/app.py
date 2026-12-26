@@ -4,10 +4,11 @@ from tkinter import ttk
 
 from chessmate.fen import to_fen
 from chessmate.legal import Status
+from chessmate.puzzles import catalog
 from chessmate.rules import FULL_RULES, STANDARD_RULES, SIMPLE_RULES
 from chessmate.search import SearchStopped
 from .board import Board, GREEN, INK, PAPER
-from .model import Jobs, branch, defenses, load_position, playback, puzzles
+from .model import Jobs, branch, defenses, load_position, playback
 
 RULES = {"full · 完整升变": FULL_RULES, "standard · 只升后": STANDARD_RULES,
          "simple · 简化": SIMPLE_RULES}
@@ -41,7 +42,10 @@ class App:
         self.fen = tk.StringVar()
         self.loading_example = False
         self.saved_custom_settings = None
-        self.library = list(puzzles())
+        try:
+            self.library = list(catalog())
+        except (OSError, ValueError):
+            self.library = []
 
         header = ttk.Frame(root, padding=(20, 14, 20, 6))
         header.pack(fill="x")
@@ -49,10 +53,12 @@ class App:
                   foreground=GREEN).pack(side="left")
         ttk.Button(header, text="新建摆棋", style="Go.TButton",
                    command=lambda: self.edit(blank=True)).pack(side="right", padx=(8, 0))
-        titles = [f"{n:02}   ·   {d} 步以内   ·   {'黑' if fen.split()[1]=='b' else '白'}先"
-                  for n, (d, fen) in enumerate(self.library, 1)]
-        titles[0] = "01   ·   升变练习   ·   白先"
-        self.library_box = ttk.Combobox(header, state="readonly", values=titles, width=25)
+        titles = [f"{n:02}  {p.title} · {p.limit} 步内 · {'黑' if p.fen.split()[1]=='b' else '白'}先"
+                  for n, p in enumerate(self.library, 1)]
+        self.library_box = ttk.Combobox(header, state="readonly", values=titles, width=32)
+        if not self.library:
+            self.library_box.set("题库不可用，仍可自定义输入")
+            self.library_box.configure(state="disabled")
         self.library_box.pack(side="right")
         self.library_box.bind("<<ComboboxSelected>>", self.choose)
         ttk.Label(header, text="示例题库").pack(side="right", padx=8)
@@ -139,11 +145,11 @@ class App:
             self.saved_custom_settings = self.depth.get(), self.rules.get(), self.limit.get()
             self.rules.current(0)
             self.limit.set(30)
-        depth, fen = self.library[self.library_box.current()]
-        self.depth.set(depth)
+        puzzle = self.library[self.library_box.current()]
+        self.depth.set(puzzle.limit)
         self.loading_example = True
         try:
-            self.fen.set(fen)
+            self.fen.set(puzzle.fen)
         finally:
             self.loading_example = False
         self.load()

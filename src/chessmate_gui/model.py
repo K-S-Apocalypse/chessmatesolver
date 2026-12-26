@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from pathlib import Path
 from threading import Event
 from time import perf_counter
 
@@ -11,19 +10,14 @@ from chessmate.legal import generate_legal_moves, status, Status
 from chessmate.move import Move
 from chessmate.notation import to_san
 from chessmate.position import Position
+from chessmate.puzzles import catalog
 from chessmate.search import solve_mate
 from chessmate.validation import load_position
 
 
 def puzzles():
-    directory = Path(__file__).resolve().parents[2] / "examples"
-    yield 2, "8/4P3/8/K7/7k/8/6Q1/8 w - - 0 1"  # Rook underpromotion
-    for depth, word in enumerate(("one", "two", "three"), 1):
-        path = directory / f"mate_in_{word}.fen"
-        for line in path.read_text(encoding="utf-8-sig").splitlines():
-            fen, _, note = line.partition("#")
-            if fen.strip() and note.strip() != "cli-only":
-                yield depth, fen.strip()
+    for item in catalog():
+        yield item.limit, item.fen
 
 
 @dataclass(frozen=True)

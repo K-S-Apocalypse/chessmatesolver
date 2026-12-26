@@ -27,3 +27,69 @@ id,path,defense,selected,strongest,limit,full,python_chess,fen
 20,Kf6,Kh6,False,False,2,1,1,8/8/5K1k/8/8/8/8/3Q4 w - - 2 2
 20,Kf6,Kh8,False,True,2,2,2,7k/8/5K2/8/8/8/8/3Q4 w - - 2 2
 20,Kf6 Kh8 Kf7,Kh7,True,True,1,1,1,8/5K1k/8/8/8/8/8/3Q4 w - - 4 3
+29,Qxe2,Kg1,True,True,1,1,1,8/8/8/8/5k1n/8/4q3/6K1 b - - 1 2
+30,Qd1+,Re1,True,True,1,1,1,8/8/8/8/8/6k1/8/3qR1K1 b - - 2 2
+31,Rb5,Kd1,True,True,1,1,1,8/8/8/1r6/8/3k4/8/3K4 b - - 2 2
+32,Rb2+,Ka6,False,True,1,1,1,8/8/k7/8/5K2/2R5/1R3n2/8 w - - 2 2
+32,Rb2+,Ka7,False,True,1,1,1,8/k7/8/8/5K2/2R5/1R3n2/8 w - - 2 2
+32,Rb2+,Ka8,True,True,1,1,1,k7/8/8/8/5K2/2R5/1R3n2/8 w - - 2 2
+33,Re7,b5,False,True,1,1,1,1k6/4R3/3K4/1p3R2/8/8/8/8 w - - 0 2
+33,Re7,Ka8,True,True,1,1,1,k7/4R3/1p1K4/5R2/8/8/8/8 w - - 2 2
+33,Re7,Kc8,False,True,1,1,1,2k5/4R3/1p1K4/5R2/8/8/8/8 w - - 2 2
+34,Bd3+,Ka1,True,True,1,1,1,8/8/2r5/8/1n6/1k1b4/8/K7 b - - 2 2
+35,Kc5,Ka5,True,True,1,1,1,7B/5R2/8/k1K5/8/7N/8/8 w - - 2 2
+36,Rb8+,Re8,True,True,1,1,1,1R2r1k1/8/7K/8/8/8/5R2/8 w - - 2 2
+37,Qf7+,Kh6,False,True,1,1,1,8/5Q2/7k/B7/7K/8/8/8 w - - 2 2
+37,Qf7+,Kh8,True,True,1,1,1,7k/5Q2/8/B7/7K/8/8/8 w - - 2 2
+38,Rh8,Nb3,False,True,1,1,1,7r/8/8/8/7n/1N2bk1K/8/8 b - - 2 2
+38,Rh8,Nc2,False,True,1,1,1,7r/8/8/8/7n/4bk1K/2N5/8 b - - 2 2
+38,Rh8,Kh2,True,True,1,1,1,7r/8/8/8/7n/4bk2/7K/N7 b - - 2 2
+39,Rxg3,Kh8,True,True,1,1,1,7k/8/8/8/4K3/6R1/3Q4/8 w - - 1 2
+40,Ke7,Na1,False,True,1,1,1,8/4K1k1/2R4R/8/8/8/8/n7 w - - 2 2
+40,Ke7,Na3,False,True,1,1,1,8/4K1k1/2R4R/8/8/n7/8/8 w - - 2 2
+40,Ke7,Nb4,False,True,1,1,1,8/4K1k1/2R4R/8/1n6/8/8/8 w - - 2 2
+40,Ke7,Nd4,False,True,1,1,1,8/4K1k1/2R4R/8/3n4/8/8/8 w - - 2 2
+40,Ke7,Ne1,False,True,1,1,1,8/4K1k1/2R4R/8/8/8/8/4n3 w - - 2 2
+40,Ke7,Ne3,False,True,1,1,1,8/4K1k1/2R4R/8/8/4n3/8/8 w - - 2 2
+40,Ke7,Kg8,True,True,1,1,1,6k1/4K3/2R4R/8/8/8/2n5/8 w - - 2 2
+41,Kc7,Ka7,True,True,2,2,2,8/k1K4Q/8/8/8/8/8/1N6 w - - 2 2
+41,Kc7 Ka7 Qg6,Ka8,True,True,1,1,1,k7/2K5/6Q1/8/8/8/8/1N6 w - - 4 3
+42,Rxc5,Ka2,True,True,2,2,2,8/8/8/2r5/1k6/7r/K7/8 b - - 1 2
+42,Rxc5 Ka2 Rb3,Ka1,True,True,1,1,1,8/8/8/2r5/1k6/1r6/8/K7 b - - 3 3
+42,Rxc5,Kb1,False,True,2,2,2,8/8/8/2r5/1k6/7r/8/1K6 b - - 1 2
+42,Rxc5 Kb1 Rb3+,Ka1,False,True,1,1,1,8/8/8/2r5/1k6/1r6/8/K7 b - - 3 3
+42,Rxc5 Kb1 Rb3+,Ka2,True,True,1,1,1,8/8/8/2r5/1k6/1r6/K7/8 b - - 3 3
+42,Rxc5,Kb2,False,True,2,2,2,8/8/8/2r5/1k6/7r/1K6/8 b - - 1 2
+42,Rxc5 Kb2 Rb3+,Ka1,False,True,1,1,1,8/8/8/2r5/1k6/1r6/8/K7 b - - 3 3
+42,Rxc5 Kb2 Rb3+,Ka2,True,True,1,1,1,8/8/8/2r5/1k6/1r6/K7/8 b - - 3 3
+43,Bg7+,Ke8,True,True,2,2,2,4k3/R5B1/8/4K3/6N1/8/8/8 w - - 2 2
+43,Bg7+ Ke8 Kd6,Kd8,True,True,1,1,1,3k4/R5B1/3K4/8/6N1/8/8/8 w - - 4 3
+43,Bg7+,Kg8,False,False,2,1,1,6k1/R5B1/8/4K3/6N1/8/8/8 w - - 2 2
+44,Rc2+,Ka1,False,False,2,1,1,8/8/8/8/3P4/6r1/2r1k2p/K7 b - - 2 2
+44,Rc2+,Kb1,True,True,2,2,2,8/8/8/8/3P4/6r1/2r1k2p/1K6 b - - 2 2
+44,Rc2+ Kb1 Rgc3,Ka1,False,True,1,1,1,8/8/8/8/3P4/2r5/2r1k2p/K7 b - - 4 3
+44,Rc2+ Kb1 Rgc3,d5,True,True,1,1,1,8/8/8/3P4/8/2r5/2r1k2p/1K6 b - - 0 3
+45,Kg6,Kg8,True,True,2,2,2,6k1/8/6K1/5B2/1B6/8/8/8 w - - 2 2
+45,Kg6 Kg8 Be6+,Kh8,True,True,1,1,1,7k/8/4B1K1/8/1B6/8/8/8 w - - 4 3
+46,Bb4+,Ke8,False,False,2,1,1,4k3/8/5K2/8/1B6/8/r1Q5/8 w - - 2 2
+46,Bb4+,Kg8,True,True,2,2,2,6k1/8/5K2/8/1B6/8/r1Q5/8 w - - 2 2
+46,Bb4+ Kg8 Qg6+,Kh8,True,True,1,1,1,7k/8/5KQ1/8/1B6/8/r7/8 w - - 4 3
+47,Kf3,Kg1,True,True,2,2,2,8/8/8/8/4r3/5k2/8/3bn1K1 b - - 2 2
+47,Kf3 Kg1 Rh4,Kf1,True,True,1,1,1,8/8/8/8/7r/5k2/8/3bnK2 b - - 4 3
+48,Kd7,Ka2,False,False,2,1,1,8/2Pk4/8/1q6/8/8/KP6/2b5 b - - 2 2
+48,Kd7,c8=B+,False,True,2,2,2,2B5/3k4/8/1q6/8/K7/1P6/2b5 b - - 0 2
+48,Kd7 c8=B+ Kxc8,Ka2,True,True,1,1,1,2k5/8/8/1q6/8/8/KP6/2b5 b - - 1 3
+48,Kd7,c8=N,False,True,2,2,2,2N5/3k4/8/1q6/8/K7/1P6/2b5 b - - 0 2
+48,Kd7 c8=N Kxc8,Ka2,True,True,1,1,1,2k5/8/8/1q6/8/8/KP6/2b5 b - - 1 3
+48,Kd7,c8=Q+,True,True,2,2,2,2Q5/3k4/8/1q6/8/K7/1P6/2b5 b - - 0 2
+48,Kd7 c8=Q+ Kxc8,Ka2,True,True,1,1,1,2k5/8/8/1q6/8/8/KP6/2b5 b - - 1 3
+48,Kd7,c8=R,False,True,2,2,2,2R5/3k4/8/1q6/8/K7/1P6/2b5 b - - 0 2
+48,Kd7 c8=R Kxc8,Ka2,True,True,1,1,1,2k5/8/8/1q6/8/8/KP6/2b5 b - - 1 3
+49,Qg6+,Kf1,False,False,2,1,1,8/8/6q1/7R/1n6/5k2/8/5K2 b - - 2 2
+49,Qg6+,Kh1,False,False,2,1,1,8/8/6q1/7R/1n6/5k2/8/7K b - - 2 2
+49,Qg6+,Kh2,False,False,2,1,1,8/8/6q1/7R/1n6/5k2/7K/8 b - - 2 2
+49,Qg6+,Rg5,True,True,2,2,2,8/8/6q1/6R1/1n6/5k2/8/6K1 b - - 2 2
+49,Qg6+ Rg5 Qxg5+,Kf1,False,True,1,1,1,8/8/8/6q1/1n6/5k2/8/5K2 b - - 1 3
+49,Qg6+ Rg5 Qxg5+,Kh1,False,True,1,1,1,8/8/8/6q1/1n6/5k2/8/7K b - - 1 3
+49,Qg6+ Rg5 Qxg5+,Kh2,True,True,1,1,1,8/8/8/6q1/1n6/5k2/7K/8 b - - 1 3
+53,c8=R,Ka6,True,True,1,1,1,2R5/8/k7/8/3K4/8/8/1R6 w - - 1 2

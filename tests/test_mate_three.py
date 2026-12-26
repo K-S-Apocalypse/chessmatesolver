@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from chessmate import (FULL_RULES, START_FEN, SearchStopped, generate_legal_moves,
                        is_checkmate, parse_fen, solve_mate, to_fen)
-from chessmate_gui.model import puzzles
+from chessmate.puzzles import catalog
 from tests.test_cli import run, run_capture_stderr
 
 THREE = "7k/8/8/4K3/8/8/8/Q7 w - - 0 1"
@@ -13,17 +13,27 @@ NONE = "7k/8/8/8/3K4/8/8/Q7 w - - 0 1"
 
 
 class TestMateThree(unittest.TestCase):
-    def test_shortest_and_replay_both_colours(self):
-        for limit, fen in puzzles():
-            if limit != 3:
-                continue
+    def test_catalog_shortest_and_replay_both_colours(self):
+        from chessmate.legal import status, Status
+
+        self.assertEqual({p.expected for p in catalog() if p.limit == 3}, {"1", "2", "3", "none"})
+        for puzzle in catalog():
+            fen = puzzle.fen
             with self.subTest(fen=fen):
                 pos = parse_fen(fen)
-                self.assertFalse(solve_mate(pos, 2, FULL_RULES).solved)
-                result = solve_mate(pos, 3, FULL_RULES)
-                self.assertEqual(result.mate_in, 3)
-                self.assertGreater(result.tt_hits, 0)
-                self.assertEqual(len(result.moves), 5)
+                self.assertEqual(status(pos, FULL_RULES) == Status.STALEMATE,
+                                 puzzle.expected == "stalemate")
+                result = solve_mate(pos, puzzle.limit, FULL_RULES)
+                if puzzle.expected in ("none", "stalemate"):
+                    self.assertIsNone(result.mate_in)
+                    self.assertFalse(result.moves)
+                    self.assertEqual(result.depth, puzzle.limit)
+                    continue
+                expected = int(puzzle.expected)
+                self.assertEqual(result.mate_in, expected)
+                if expected > 1:
+                    self.assertFalse(solve_mate(pos, expected - 1, FULL_RULES).solved)
+                self.assertEqual(len(result.moves), 2 * expected - 1)
                 for move in result.moves:
                     self.assertIn(move, generate_legal_moves(pos, FULL_RULES))
                     pos.make_move(move)
@@ -37,6 +47,15 @@ class TestMateThree(unittest.TestCase):
                 self.assertEqual(result.mate_in, expected)
                 self.assertEqual(bool(result.tt_hits), enabled)
                 self.assertEqual(to_fen(pos), fen)
+
+    def test_filter_preserves_quiet_keys_and_no_mate(self):
+        for fen in (THREE, NONE):
+            with self.subTest(fen=fen):
+                pos = parse_fen(fen)
+                full = solve_mate(pos, 3, FULL_RULES, filter_last_ply=False)
+                filtered = solve_mate(pos, 3, FULL_RULES)
+                self.assertEqual((full.mate_in, full.moves), (filtered.mate_in, filtered.moves))
+                self.assertLess(filtered.nodes, full.nodes)
 
     def test_timeout_during_second_iteration(self):
         pos = parse_fen(START_FEN)

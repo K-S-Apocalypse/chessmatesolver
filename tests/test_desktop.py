@@ -1,12 +1,15 @@
 """Headless playback and worker regressions. Tk smoke test is opt-in."""
 import gc
 import os
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from chessmate.fen import START_FEN, to_fen
 from chessmate.legal import generate_legal_moves, Status
+from chessmate.puzzles import catalog
 from chessmate.rules import FULL_RULES
 from chessmate.search import SearchStopped, solve_mate
 from chessmate_gui.model import Jobs, branch, defenses, load_position, playback, puzzles
@@ -17,9 +20,20 @@ BRANCH_FEN = "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"
 
 
 class TestPlayback(unittest.TestCase):
+    def test_catalog_rejects_inconsistent_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.csv"
+            for limit, label in [(0, "none"), (2, "3"), (3, "unknown"), (3, "")]:
+                with self.subTest(limit=limit, label=label):
+                    path.write_text(f"title,limit,fen,expected\nTest,{limit},{START_FEN},{label}\n",
+                                    encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "第 2 行"):
+                        list(catalog(path))
+
     def test_library(self):
         library = list(puzzles())
-        self.assertEqual(len(library), 20)
+        self.assertEqual(len(library), 54)
+        self.assertEqual(len(set(library)), len(library))
         self.assertEqual(library[19], (3, BRANCH_FEN))
         for _, fen in library:
             self.assertEqual(to_fen(load_position(fen)), fen)

@@ -13,7 +13,7 @@ import chess.engine
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from chessmate import (FULL_RULES, SIMPLE_RULES, STANDARD_RULES, SearchStopped, generate_legal_moves,
                        is_in_check, parse_fen, solve_mate, to_fen, to_san)
-from chessmate_gui.model import puzzles
+from chessmate.puzzles import catalog
 
 ENGINE_NODES = 50_000
 
@@ -114,14 +114,21 @@ def check_defenses(number, board, line, rows, prefix=()):
 def verify_puzzles(engine=None, defense_rows=None):
     if defense_rows is None:
         defense_rows = []
-    for number, (limit, fen) in enumerate(puzzles(), 1):
+    for number, puzzle in enumerate(catalog(), 1):
+        limit, fen = puzzle.limit, puzzle.fen
         board = chess.Board(fen)
         assert board.is_valid(), fen
         expected = shortest(board, limit)
+        label = "stalemate" if board.is_stalemate() else str(expected or "none")
+        assert label == puzzle.expected, (number, fen, "full", limit, puzzle.expected, label)
         pos = parse_fen(fen)
-        simple = solve_mate(pos, limit, SIMPLE_RULES, time_limit=30)
-        standard = solve_mate(pos, limit, STANDARD_RULES, time_limit=30)
-        result = solve_mate(pos, limit, FULL_RULES, time_limit=30)
+        results = {}
+        for name, rules in [("simple", SIMPLE_RULES), ("standard", STANDARD_RULES), ("full", FULL_RULES)]:
+            try:
+                results[name] = solve_mate(pos, limit, rules, time_limit=30)
+            except SearchStopped as exc:
+                raise RuntimeError((number, fen, name, limit, exc.reason, exc.completed)) from exc
+        result = results["full"]
         score, comparison = engine_check(engine, board, limit, result.mate_in)
         try:
             check_line(board.copy(), pos, result, fen)
@@ -131,7 +138,8 @@ def verify_puzzles(engine=None, defense_rows=None):
             raise AssertionError((number, fen, "full", limit, result, exc)) from exc
         yield {
             "id": number, "limit": limit, "fen": fen,
-            "simple": simple.mate_in or "none", "standard": standard.mate_in or "none",
+            "simple": results["simple"].mate_in or "none",
+            "standard": results["standard"].mate_in or "none",
             "full": result.mate_in or "none", "python_chess": expected or "none",
             "uci": " ".join(move.to_uci() for move in result.moves),
             "engine_score": score, "engine_check": comparison,

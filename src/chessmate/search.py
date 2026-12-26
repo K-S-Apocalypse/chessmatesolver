@@ -156,6 +156,7 @@ class MateSearch:
         self.nodes = 0
         self.table = {}
         self.use_table = False
+        self.filter_last_ply = False
         self.hits = 0
         self.completed = 0
         self.deadline = None
@@ -215,7 +216,15 @@ class MateSearch:
                 return -(MATE_SCORE - ply)
             return DRAW_SCORE
 
-        moves = self.legal_moves(position)
+        if depth == 1 and self.filter_last_ply:
+            # 最后一手不将军必得 0 分。存在合法静着时，即便没有将军着法，
+            # 也不能把当前局面误判为无路可走。较早的进攻仍保留全部静着。
+            annotated = generate_legal_moves_with_check(position, self.rules)
+            moves = [move for move, gives_check in annotated if gives_check]
+            if annotated and not moves:
+                return DRAW_SCORE
+        else:
+            moves = self.legal_moves(position)
         if not moves:
             # 无合法着法：被将军就是将杀（求解方得分），否则是逼和（无解）
             return -(MATE_SCORE - ply) if checked else DRAW_SCORE
@@ -297,6 +306,7 @@ def solve_mate(
     time_limit: float | None = None,
     cancel: Event | None = None,
     use_table: bool | None = None,
+    filter_last_ply: bool = True,
 ) -> MateResult:
     """用迭代加深求解「当前走子方能否在 max_moves 步以内将杀」。
 
@@ -322,6 +332,8 @@ def solve_mate(
             raise ValueError("time_limit 必须是非负有限秒数")
         searcher.deadline = monotonic() + time_limit
     for moves_needed in range(1, max_moves + 1):
+        # 仅在第三轮及更深搜索启用，保留一、两步实验的完整节点计数。
+        searcher.filter_last_ply = filter_last_ply and use_pruning and moves_needed >= 3
         depth = moves_needed_to_plies(moves_needed)
         score = searcher.negamax(position, depth, -INF, INF, 0)
         if score >= MATE_SCORE - depth:

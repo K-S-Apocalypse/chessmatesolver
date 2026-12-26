@@ -27,7 +27,7 @@ def measure():
                 start = perf_counter()
                 try:
                     res = solve_mate(pos, depth, FULL_RULES, pruning, ordering,
-                                     use_table=table, time_limit=8)
+                                     use_table=table, time_limit=8, filter_last_ply=False)
                     metrics = [res.mate_in or "none", res.nodes, res.tt_hits]
                 except SearchStopped as exc:
                     metrics = [exc.reason, exc.nodes, ""]
