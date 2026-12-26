@@ -168,6 +168,13 @@ class MateSearch:
             return generate_legal_moves(position, self.rules)
         return order_moves(generate_legal_moves_with_check(position, self.rules))
 
+    def check_stop(self) -> None:
+        """搜索节点和额外的防守分析共用同一限时与取消判定。"""
+        if self.cancel is not None and self.cancel.is_set():
+            raise SearchStopped("cancelled", self.completed, self.nodes)
+        if self.deadline is not None and monotonic() >= self.deadline:
+            raise SearchStopped("timeout", self.completed, self.nodes)
+
     def negamax(
         self,
         position: "Position",
@@ -182,10 +189,7 @@ class MateSearch:
         「把分数夹回窗口内」，因为本项目只在根节点读一次分数，中间节点的分数
         只用于取负上抛，fail-soft 反而保留了更多信息。
         """
-        if self.cancel is not None and self.cancel.is_set():
-            raise SearchStopped("cancelled", self.completed, self.nodes)
-        if self.deadline is not None and monotonic() >= self.deadline:
-            raise SearchStopped("timeout", self.completed, self.nodes)
+        self.check_stop()
         self.nodes += 1
         if not self.use_table or depth <= 0:
             return self._evaluate(position, depth, alpha, beta, ply)

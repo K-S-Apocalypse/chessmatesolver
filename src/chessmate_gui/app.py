@@ -1,7 +1,8 @@
 """Tk desktop client. All widget access stays on the event thread."""
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
+from chessmate.difficulty import estimate_difficulty
 from chessmate.fen import to_fen
 from chessmate.legal import Status
 from chessmate.puzzles import catalog
@@ -40,6 +41,7 @@ class App:
         style.configure("Go.TButton", foreground="white", background=GREEN, padding=round(8 * scale))
         style.map("Go.TButton", background=[("disabled", "#94a69e"), ("active", "#104633")])
         self.jobs = Jobs()
+        self.scoring = False
         self.timer = None
         self.frames = []
         self.root_mate_in = None
@@ -121,7 +123,7 @@ class App:
         actions.pack(fill="x", pady=10)
         self.go = ttk.Button(actions, text="开始求解", style="Go.TButton", command=self.solve)
         self.go.pack(side="left", fill="x", expand=True)
-        self.stop = ttk.Button(actions, text="停止", width=6, command=self.cancel)
+        self.stop = ttk.Button(actions, text="停止", width=8, command=self.cancel)
         self.stop.pack(side="right", padx=(6, 0))
         self.message = ttk.Label(side, foreground=GREEN, wraplength=round(275 * scale), justify="left",
                                  font=("Microsoft YaHei UI", 11, "bold"))
@@ -130,7 +132,11 @@ class App:
         self.scope.pack(fill="x")
         self.stats = ttk.Label(side, foreground="#526a64", wraplength=round(275 * scale))
         self.stats.pack(fill="x")
-        ttk.Separator(side).pack(fill="x", pady=12)
+        rating_row = ttk.Frame(side)
+        rating_row.pack(fill="x", pady=(5, 0))
+        self.rating_label = ttk.Label(rating_row, foreground=GREEN)
+        self.rating_details = ttk.Button(rating_row, text="评分依据", command=self.show_rating)
+        ttk.Separator(side).pack(fill="x", pady=8)
         ttk.Label(side, text="主线   /   点击棋谱跳转").pack(anchor="w")
         self.reply = ttk.Combobox(side, state="disabled")
         self.reply.pack(side="bottom", fill="x")
@@ -184,6 +190,7 @@ class App:
         self.pause()
         self.scope.configure(text="")
         self.stats.configure(text="")
+        self.set_rating(None)
         self.line.delete(0, "end")
         self.frames = []
         self.index = 0
@@ -209,13 +216,61 @@ class App:
         state = self.frames[0].state
         if state in (Status.STALEMATE, Status.CHECKMATE):
             self.message.configure(text="起始局面已终局 · " + STATES[state])
+            self.set_rating(None, "暂无法评分")
             return False
         self.message.configure(text="已就绪")
         return True
 
     def busy(self, value):
         self.go.configure(state="disabled" if value else "normal")
-        self.stop.configure(state="normal" if value else "disabled")
+        self.stop.configure(state="normal" if value else "disabled",
+                            text="停止评分" if self.scoring else "停止")
+
+    def set_rating(self, rating, note=""):
+        self.rating = rating
+        self.rating_note = note
+        if rating is None:
+            self.rating_details.pack_forget()
+            self.rating_label.pack_forget()
+            self.rating_label.configure(text=note)
+            if note:
+                self.rating_label.pack(side="left")
+            return
+        title = "整题难度" if rating.complete else "整题初估"
+        self.rating_label.configure(text=f"{title}  {rating.score}/100  ·  {rating.level}\n"
+                                         f"{rating.star_text}  {note}")
+        self.rating_label.pack(side="left")
+        self.rating_details.pack(side="right")
+
+    def show_rating(self):
+        rating = self.rating
+        if rating is not None:
+            messagebox.showinfo("整题难度 · 评分依据",
+                                f"{rating.summary()}  {self.rating_note}\n\n{rating.describe()}\n\n"
+                                "依据起始局面和原主线估算，切换防守不改变整题难度。",
+                                parent=self.root)
+
+    def start_rating(self, result, elapsed):
+        position = self.frames[0].position
+        initial = estimate_difficulty(position, result, self.active_rules, detailed=False)
+        limit = self.limit.get()
+        remaining = None if limit == UNLIMITED else max(0, int(limit) - elapsed)
+        self.set_rating(initial, "分析中…")
+        self.scoring = True
+        self.busy(True)
+        self.jobs.start_rating(position, result, self.active_rules, remaining)
+
+    def finish_rating(self, future):
+        self.scoring = False
+        self.busy(False)
+        try:
+            rating = future.result()
+        except Exception as exc:
+            self.set_rating(self.rating, "评分失败")
+            self.rating_note = f"评分失败，{str(exc)[:90]}"
+        else:
+            note = {"timeout": "评分超时", "cancelled": "评分已停止"}.get(rating.stopped, "")
+            self.set_rating(rating, note)
 
     def show_scope(self, depth, defense=None):
         target = f"{defense} 后" if defense else "整题"
@@ -242,6 +297,8 @@ class App:
         if move == self.frames[self.index+1].move:
             self.jump(self.index+1)
             return
+        if self.scoring:
+            self.cancel()
         self.pause()
         self.prefix, depth = branch(self.frames, self.index, move, self.active_rules,
                                     self.root_mate_in)
@@ -249,7 +306,7 @@ class App:
 
     def update_replies(self):
         self.options = defenses(self.frames, self.index, self.active_rules)
-        if self.options and self.jobs.future is None:
+        if self.options and (self.jobs.future is None or self.scoring):
             self.reply.configure(values=list(self.options), state="readonly")
             current = self.frames[self.index+1].move
             self.reply.set(next(san for san, move in self.options.items() if move == current))
@@ -260,7 +317,14 @@ class App:
     def cancel(self):
         if self.jobs.future is not None:
             self.jobs.discard()
+            if self.scoring:
+                self.scoring = False
+                self.busy(False)
+                self.set_rating(self.rating, "评分已停止")
+                return
             note = "\n保留原棋谱" if self.prefix else ""
+            if not self.prefix:
+                self.set_rating(None, "暂无法评分")
             self.prefix = None
             if self.frames:
                 self.update_replies()
@@ -273,6 +337,9 @@ class App:
         if future is None or not future.done():
             return
         self.jobs.future = None
+        if self.scoring:
+            self.finish_rating(future)
+            return
         prefix, self.prefix = self.prefix, None
         self.busy(False)
         self.update_replies()
@@ -283,6 +350,8 @@ class App:
             note = "，保留原棋谱" if prefix else ""
             self.message.configure(text=f"{reason} · 完成 {exc.completed} 步搜索\n目标深度结论未知{note}")
             self.stats.configure(text=f"{exc.nodes:,} 个节点")
+            if not prefix:
+                self.set_rating(None, "暂无法评分")
         except Exception as exc:
             self.message.configure(text=f"搜索失败\n{str(exc)[:90]}")
         else:
@@ -302,6 +371,10 @@ class App:
             self.display(frames)
             if prefix:
                 self.jump(len(prefix)-1)
+            elif result.solved:
+                self.start_rating(result, seconds)
+            else:
+                self.set_rating(None, "暂无法评分")
 
     def display(self, frames):
         self.frames = frames
