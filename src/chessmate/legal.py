@@ -33,8 +33,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
-from .attack import is_attacked, is_in_check
-from .constants import opposite
+from .attack import CHECK_TARGETS, discovery_blockers, is_attacked, is_in_check
+from .constants import opposite, piece_type
 from .move import Move
 from .movegen import generate_pseudo_legal_moves
 from .rules import DEFAULT_RULES, Rules
@@ -114,6 +114,29 @@ def generate_legal_moves_with_check(
             annotated.append((move, is_in_check(position)))
         position.unmake_move(undo)
     return annotated
+
+
+def generate_legal_checks(position: "Position", rules: Rules = DEFAULT_RULES) -> list[Move]:
+    """仅用于最后一个半着。普通将军只可能来自直接攻击或移开遮挡。"""
+    side = position.side
+    king = position.king_square(opposite(side))
+    if king is None or is_in_check(position, opposite(side)):
+        # 底层接口也接受非走子方已受将的合成测试局面。
+        return [m for m, check in generate_legal_moves_with_check(position, rules) if check]
+    targets = CHECK_TARGETS[king, side]
+    blockers = discovery_blockers(position, king)
+    checks = []
+    for move in generate_pseudo_legal_moves(position, rules):
+        # 易位和过路兵会同时改变第三格，升变会改变攻击类型。
+        if not (move.castling or move.is_en_passant or move.promotion):
+            kind = piece_type(position.board[move.from_row][move.from_col])
+            if move.to_square not in targets[kind] and move.from_square not in blockers:
+                continue
+        undo = position.make_move(move)
+        if is_in_check(position) and not is_in_check(position, side):
+            checks.append(move)
+        position.unmake_move(undo)
+    return checks
 
 
 def has_legal_move(position: "Position", rules: Rules = DEFAULT_RULES) -> bool:

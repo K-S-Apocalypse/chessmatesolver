@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Iterator, Optional
 from .constants import (
     BISHOP,
     BISHOP_DELTAS,
+    BLACK,
     BOARD_SIZE,
     EMPTY,
     KING,
@@ -37,9 +38,8 @@ from .constants import (
     ROOK_DELTAS,
     SLIDING_DELTAS,
     STEPPER_DELTAS,
+    WHITE,
     in_board,
-    is_sliding,
-    make_piece,
     opposite,
     piece_type,
     side_of,
@@ -49,60 +49,94 @@ if TYPE_CHECKING:
     from .position import Position
 
 
+def _ray(row, col, dr, dc):
+    row, col = row + dr, col + dc
+    while in_board(row, col):
+        yield row, col
+        row, col = row + dr, col + dc
+
+
+def _geometry(row, col):
+    # 边界与方向由格子决定，查询时只需读取棋子和判断阻挡。
+    def sources(deltas):
+        return tuple((row + dr, col + dc) for dr, dc in deltas
+                     if in_board(row + dr, col + dc))
+
+    rays = tuple((kind, tuple(_ray(row, col, dr, dc)))
+                 for kind, deltas in ((ROOK, ROOK_DELTAS), (BISHOP, BISHOP_DELTAS))
+                 for dr, dc in deltas if in_board(row + dr, col + dc))
+    return (sources(KNIGHT_DELTAS), sources(KING_DELTAS), rays)
+
+
+_GEOMETRY = {(r, c): _geometry(r, c) for r in range(8) for c in range(8)}
+
+
+def _check_targets(king, side):
+    """各类棋子在空棋盘上能直接将军的落点。实际走子后还要复核遮挡。"""
+    knights, kings, rays = _GEOMETRY[king]
+    r, c = king
+    pawn_row = r - PAWN_PUSH_DELTA[side]
+    targets = {
+        PAWN: {(pawn_row, c - 1), (pawn_row, c + 1)},
+        KNIGHT: set(knights), KING: set(kings), BISHOP: set(), ROOK: set(),
+    }
+    for kind, ray in rays:
+        targets[kind].update(ray)
+    targets[QUEEN] = targets[BISHOP] | targets[ROOK]
+    return targets
+
+
+CHECK_TARGETS = {(king, side): _check_targets(king, side)
+                 for king in _GEOMETRY for side in (WHITE, BLACK)}
+
+
+def discovery_blockers(position: "Position", king: tuple[int, int]):
+    """找出移开后能露出己方车、象、后攻击线的己方棋子。"""
+    side = position.side
+    blockers = set()
+    for kind, ray in _GEOMETRY[king][2]:
+        first = None
+        for r, c in ray:
+            piece = position.board[r][c]
+            if not piece:
+                continue
+            if side_of(piece) != side:
+                break
+            if first is not None:
+                if piece_type(piece) in (kind, QUEEN):
+                    blockers.add(first)
+                break
+            first = (r, c)
+    return blockers
+
+
 def is_attacked(position: "Position", row: int, col: int, by_side: int) -> bool:
-    """判断 (row, col) 是否被 by_side 的任一棋子攻击。"""
+    """从目标格反向检查，滑动子只需考察每条射线上的第一个棋子。"""
     board = position.board
-
-    # --- 兵：攻击本格的兵位于 (row - push, col ± 1) ---
-    # 白兵 push=-1（向上推进），故攻击 (row,col) 的白兵在 row+1；黑兵相反。
     pawn_row = row - PAWN_PUSH_DELTA[by_side]
-    pawn = make_piece(by_side, PAWN)
-    for dc in (-1, 1):
-        pc = col + dc
-        if in_board(pawn_row, pc) and board[pawn_row][pc] == pawn:
+    if 0 <= pawn_row < 8:
+        pawn = by_side | PAWN
+        cells = board[pawn_row]
+        if (col and cells[col - 1] == pawn) or (col < 7 and cells[col + 1] == pawn):
             return True
 
-    # --- 马 ---
-    knight = make_piece(by_side, KNIGHT)
-    for d_row, d_col in KNIGHT_DELTAS:
-        r, c = row + d_row, col + d_col
-        if in_board(r, c) and board[r][c] == knight:
+    knights, kings, rays = _GEOMETRY[row, col]
+    knight = by_side | KNIGHT
+    for r, c in knights:
+        if board[r][c] == knight:
             return True
-
-    # --- 王 ---
-    king = make_piece(by_side, KING)
-    for d_row, d_col in KING_DELTAS:
-        r, c = row + d_row, col + d_col
-        if in_board(r, c) and board[r][c] == king:
+    king = by_side | KING
+    for r, c in kings:
+        if board[r][c] == king:
             return True
-
-    # --- 滑动棋子：沿射线找第一个棋子 ---
-    queen = make_piece(by_side, QUEEN)
-
-    bishop = make_piece(by_side, BISHOP)
-    for d_row, d_col in BISHOP_DELTAS:
-        r, c = row + d_row, col + d_col
-        while in_board(r, c):
+    queen = by_side | QUEEN
+    for kind, ray in rays:
+        for r, c in ray:
             piece = board[r][c]
-            if piece != EMPTY:
-                if piece == bishop or piece == queen:
+            if piece:
+                if piece == queen or piece == by_side | kind:
                     return True
                 break
-            r += d_row
-            c += d_col
-
-    rook = make_piece(by_side, ROOK)
-    for d_row, d_col in ROOK_DELTAS:
-        r, c = row + d_row, col + d_col
-        while in_board(r, c):
-            piece = board[r][c]
-            if piece != EMPTY:
-                if piece == rook or piece == queen:
-                    return True
-                break
-            r += d_row
-            c += d_col
-
     return False
 
 

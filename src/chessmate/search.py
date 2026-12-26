@@ -66,7 +66,8 @@ from time import monotonic
 from threading import Event
 
 from .attack import is_in_check
-from .legal import generate_legal_moves, generate_legal_moves_with_check, has_legal_move
+from .legal import (generate_legal_checks, generate_legal_moves, generate_legal_moves_with_check,
+                    has_legal_move)
 from .move import Move
 from .rules import DEFAULT_RULES, Rules
 from .solver import MateResult
@@ -219,9 +220,8 @@ class MateSearch:
         if depth == 1 and self.filter_last_ply:
             # 最后一手不将军必得 0 分。存在合法静着时，即便没有将军着法，
             # 也不能把当前局面误判为无路可走。较早的进攻仍保留全部静着。
-            annotated = generate_legal_moves_with_check(position, self.rules)
-            moves = [move for move, gives_check in annotated if gives_check]
-            if annotated and not moves:
+            moves = generate_legal_checks(position, self.rules)
+            if not moves and (not checked or has_legal_move(position, self.rules)):
                 return DRAW_SCORE
         else:
             moves = self.legal_moves(position)

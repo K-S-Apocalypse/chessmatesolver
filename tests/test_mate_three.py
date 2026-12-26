@@ -6,6 +6,8 @@ from unittest.mock import patch
 from chessmate import (FULL_RULES, START_FEN, SearchStopped, generate_legal_moves,
                        is_checkmate, parse_fen, solve_mate, to_fen)
 from chessmate.puzzles import catalog
+from chessmate.legal import generate_legal_checks, generate_legal_moves_with_check
+from chessmate.rules import SIMPLE_RULES, STANDARD_RULES
 from tests.test_cli import run, run_capture_stderr
 
 THREE = "7k/8/8/4K3/8/8/8/Q7 w - - 0 1"
@@ -13,6 +15,21 @@ NONE = "7k/8/8/8/3K4/8/8/Q7 w - - 0 1"
 
 
 class TestMateThree(unittest.TestCase):
+    def test_check_candidates_match_complete_generation(self):
+        # 包括闪将、双将、易位、吃过路兵、升变以及被将时只能静着解将。
+        positions = [p.fen for p in catalog()] + [
+            "4k3/8/8/8/8/8/4B3/4R1K1 w - - 0 1",
+            "4r2k/8/8/8/8/8/8/4K3 w - - 0 1",
+        ]
+        for fen in positions:
+            pos = parse_fen(fen)
+            key = pos.key
+            for rules in (SIMPLE_RULES, STANDARD_RULES, FULL_RULES):
+                with self.subTest(fen=fen, rules=rules):
+                    expected = [m for m, check in generate_legal_moves_with_check(pos, rules) if check]
+                    self.assertEqual(generate_legal_checks(pos, rules), expected)
+                    self.assertEqual((to_fen(pos), pos.key), (fen, key))
+
     def test_catalog_shortest_and_replay_both_colours(self):
         from chessmate.legal import status, Status
 

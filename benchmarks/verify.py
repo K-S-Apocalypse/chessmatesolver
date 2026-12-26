@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from chessmate import (FULL_RULES, SIMPLE_RULES, STANDARD_RULES, SearchStopped, generate_legal_moves,
                        is_in_check, parse_fen, solve_mate, to_fen, to_san)
 from chessmate.puzzles import catalog
+from chessmate.legal import generate_legal_checks
 
 ENGINE_NODES = 50_000
 
@@ -159,6 +160,9 @@ def check_play(seed=2026, games=10, plies=100):
             ours = {m.to_uci(): m for m in generate_legal_moves(pos, FULL_RULES)}
             theirs = {m.uci(): m for m in board.legal_moves}
             assert ours.keys() == theirs.keys(), (fen, ours.keys() ^ theirs.keys())
+            checks = {m.to_uci() for m in generate_legal_checks(pos, FULL_RULES)}
+            expected_checks = {uci for uci, m in theirs.items() if board.gives_check(m)}
+            assert checks == expected_checks, (fen, checks ^ expected_checks)
             count += 1
             if not ours:
                 break
