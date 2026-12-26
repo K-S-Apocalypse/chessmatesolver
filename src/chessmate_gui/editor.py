@@ -46,7 +46,7 @@ class Editor(tk.Toplevel):
             var = tk.StringVar()
             ttk.Entry(row, textvariable=var, width=9).pack(side="right")
             self.fields.append(var)
-        self.error = ttk.Label(tools, foreground="#9a3924", wraplength=235)
+        self.error = ttk.Label(tools, foreground="#9a3924", wraplength=round(self.winfo_fpixels("1i") * 2.5))
         self.error.pack(fill="x", pady=4)
         ttk.Button(tools, text="应用局面", command=self.commit, style="Go.TButton").pack(fill="x")
         self.clear()

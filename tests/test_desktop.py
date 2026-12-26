@@ -171,6 +171,20 @@ class TestWindow(unittest.TestCase):
             self.assertIn("3 步 · full", app.scope.cget("text"))
             self.assertIsNone(app.jobs.future)
 
+    def test_coordinates_after_library(self):
+        app = self.app
+        app.library_box.current(1)
+        app.choose()
+        app.fen.set("Ke5 Qd1 | Kh7 | w")
+        app.solve()
+        self.wait_for_result(app)
+        self.assertEqual(to_fen(app.frames[0].position), BRANCH_FEN)
+        self.assertEqual(app.root_mate_in, 3)
+        app.fen.set("Ke5 Qd1 | Kd1 | w")
+        app.solve()
+        self.assertIn("重复", app.message.cget("text"))
+        self.assertFalse(app.frames)
+
     def test_editor_after_one_move_example_matches_fen_and_cli(self):
         from chessmate.constants import CHAR_TO_PIECE
         from chessmate_gui.editor import Editor

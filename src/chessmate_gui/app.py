@@ -7,6 +7,7 @@ from chessmate.legal import Status
 from chessmate.puzzles import catalog
 from chessmate.rules import FULL_RULES, STANDARD_RULES, SIMPLE_RULES
 from chessmate.search import SearchStopped
+from chessmate.validation import load_pieces
 from .board import Board, GREEN, INK, PAPER
 from .model import Jobs, branch, defenses, load_position, playback
 
@@ -22,16 +23,21 @@ class App:
         self.root = root
         root.title("ChessMateSolver  ·  国际象棋残局")
         root.configure(bg=PAPER)
-        root.minsize(790, 620)
-        root.geometry("1000x730")
+        # Match pixel geometry to Tk's point-sized fonts on high-DPI displays.
+        scale = min(root.winfo_fpixels("1i") / 96,
+                    root.winfo_screenwidth() / 1020, (root.winfo_screenheight() - 90) / 730)
+        scale = max(.8, scale)
+        root.tk.call("tk", "scaling", scale * 96 / 72)
+        root.minsize(round(830 * scale), round(630 * scale))
+        root.geometry(f"{round(1000 * scale)}x{round(730 * scale)}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.option_add("*Font", "{Microsoft YaHei UI} 10")
         style = ttk.Style()
         style.theme_use("clam")
         style.configure(".", font=("Microsoft YaHei UI", 10), background=PAPER,
                         foreground=INK)
-        style.configure("TButton", padding=(9, 5))
-        style.configure("Go.TButton", foreground="white", background=GREEN, padding=8)
+        style.configure("TButton", padding=(round(9 * scale), round(5 * scale)), width=0)
+        style.configure("Go.TButton", foreground="white", background=GREEN, padding=round(8 * scale))
         style.map("Go.TButton", background=[("disabled", "#94a69e"), ("active", "#104633")])
         self.jobs = Jobs()
         self.timer = None
@@ -65,7 +71,7 @@ class App:
 
         bar = ttk.Frame(root, padding=(20, 4))
         bar.pack(fill="x")
-        ttk.Label(bar, text="FEN").pack(side="left", padx=(0, 10))
+        ttk.Label(bar, text="FEN 或坐标").pack(side="left", padx=(0, 10))
         entry = ttk.Entry(bar, textvariable=self.fen, font=("Consolas", 11))
         entry.pack(side="left", expand=True, fill="x", ipady=4)
         entry.bind("<Return>", lambda e: self.load())
@@ -74,7 +80,7 @@ class App:
 
         body = ttk.Frame(root, padding=(10, 10, 20, 14))
         body.pack(fill="both", expand=True)
-        side = ttk.Frame(body, width=275)
+        side = ttk.Frame(body, width=round(280 * scale))
         side.pack(side="right", fill="y", padx=(14, 0))
         side.pack_propagate(False)
         left = ttk.Frame(body)
@@ -117,12 +123,12 @@ class App:
         self.go.pack(side="left", fill="x", expand=True)
         self.stop = ttk.Button(actions, text="停止", width=6, command=self.cancel)
         self.stop.pack(side="right", padx=(6, 0))
-        self.message = ttk.Label(side, foreground=GREEN, wraplength=270, justify="left",
+        self.message = ttk.Label(side, foreground=GREEN, wraplength=round(275 * scale), justify="left",
                                  font=("Microsoft YaHei UI", 11, "bold"))
         self.message.pack(fill="x", pady=6)
-        self.scope = ttk.Label(side, foreground=INK, wraplength=270)
+        self.scope = ttk.Label(side, foreground=INK, wraplength=round(275 * scale))
         self.scope.pack(fill="x")
-        self.stats = ttk.Label(side, foreground="#526a64")
+        self.stats = ttk.Label(side, foreground="#526a64", wraplength=round(275 * scale))
         self.stats.pack(fill="x")
         ttk.Separator(side).pack(fill="x", pady=12)
         ttk.Label(side, text="主线   /   点击棋谱跳转").pack(anchor="w")
@@ -136,7 +142,7 @@ class App:
         self.line.pack(expand=True, fill="both", pady=8)
         self.line.bind("<<ListboxSelect>>", self.select)
         self.clear_position()
-        self.message.configure(text="点击「新建摆棋」或粘贴 FEN 后加载，也可选择示例题。")
+        self.message.configure(text="新建摆棋、粘贴 FEN，或按白棋 | 黑棋 | 走子方输入坐标。\n例如 Ke5 Qd1 | Kh7 | w")
         self.fen_trace = self.fen.trace_add("write", self.dirty)
         self.poll_id = root.after(60, self.poll)
 
@@ -193,7 +199,8 @@ class App:
         self.clear_position()
         self.show_scope(int(self.depth.get()))
         try:
-            pos = load_position(self.fen.get())
+            text = self.fen.get()
+            pos = load_pieces(text) if "|" in text else load_position(text)
         except ValueError as exc:
             self.message.configure(text=f"局面无效\n{str(exc)[:90]}")
             return False

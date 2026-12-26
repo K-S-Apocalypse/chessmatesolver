@@ -52,7 +52,7 @@ from chessmate.notation import to_san, to_score  # noqa: E402
 from chessmate.position import PositionError  # noqa: E402
 from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # noqa: E402
 from chessmate.search import SearchStopped, solve_mate  # noqa: E402
-from chessmate.validation import load_position  # noqa: E402
+from chessmate.validation import load_pieces, load_position  # noqa: E402
 
 _RULE_PRESETS = {"standard": DEFAULT_RULES, "full": FULL_RULES, "simple": SIMPLE_RULES}
 
@@ -240,7 +240,7 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
         print(f"[尚未实现] 当前支持 1..{MAX_SOLVABLE_MOVES} 步", file=stream)
         return EXIT_UNSUPPORTED
 
-    targets = collect_targets(args)
+    targets = [(0, args.pieces)] if args.pieces is not None else collect_targets(args)
     if targets is None:
         return 2
     rules: Rules = _RULE_PRESETS[args.rules]
@@ -252,7 +252,15 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
             print("-" * 40, file=stream)
         if lineno:
             print(f"# 第 {lineno} 行", file=stream)
-        position = parse_or_report(fen, stream, for_solve=True)
+        if args.pieces is not None:
+            try:
+                position = load_pieces(fen)
+                fen = to_fen(position)
+            except ValueError as exc:
+                print(f"[非法棋子坐标] {fen}\n  -> {exc}", file=stream)
+                position = None
+        else:
+            position = parse_or_report(fen, stream, for_solve=True)
         if position is None:
             print(f"未搜索   : 上限 {args.moves} 步（规则集 {args.rules}）", file=stream)
             failures += 1
@@ -341,11 +349,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
 
-    def add_position_arguments(sub: argparse.ArgumentParser) -> None:
-        """show / moves / solve 共用的局面来源参数（二者互斥，都不给则用起始局面）。"""
+    def add_position_arguments(sub: argparse.ArgumentParser, *, pieces=False) -> None:
+        """局面来源互斥，未指定则用起始局面。"""
         group = sub.add_mutually_exclusive_group()
         group.add_argument("--fen", help="单个 FEN 字符串")
         group.add_argument("--file", type=Path, help="FEN 列表文件（'#' 起始为注释行）")
+        if pieces:
+            group.add_argument("--pieces", help='棋子坐标 "Ke5 Qd1 | Kh7 | w"，白棋在前，黑棋在后')
 
     def add_rules_argument(sub: argparse.ArgumentParser, default: str = "standard") -> None:
         """规则集开关只对着法生成与求解有意义，因此不挂在 show 上。"""
@@ -376,7 +386,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     solve = subparsers.add_parser(
         "solve", help=f"求解「N 步以内将杀」（当前支持 N=1..{MAX_SOLVABLE_MOVES}）")
-    add_position_arguments(solve)
+    add_position_arguments(solve, pieces=True)
     add_rules_argument(solve, default="full")
     solve.add_argument("--moves", type=int, default=MAX_SOLVABLE_MOVES,
                        help="将杀步数上限 1..3，默认 %(default)s")

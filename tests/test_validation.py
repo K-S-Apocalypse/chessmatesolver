@@ -5,9 +5,54 @@ from pathlib import Path
 from unittest.mock import patch
 
 from chessmate import START_FEN, parse_fen, to_fen
-from chessmate.validation import load_position
+from chessmate.puzzles import catalog
+from chessmate.validation import load_pieces, load_position
 from tests import fixtures
-from tests.test_cli import run, run_capture_stderr
+from tests.test_cli import run, run_capture_stderr, run_expect_exit
+
+
+class TestPieceInput(unittest.TestCase):
+    def test_roundtrip_catalog(self):
+        from chessmate.constants import PIECE_TO_CHAR, square_name
+
+        for puzzle in catalog():
+            with self.subTest(title=puzzle.title):
+                groups = [[], []]
+                for r, row in enumerate(load_position(puzzle.fen).board):
+                    for c, piece in enumerate(row):
+                        if piece:
+                            symbol = PIECE_TO_CHAR[piece]
+                            groups[symbol.islower()].append(symbol.upper() + square_name(r, c))
+                text = " | ".join([" ".join(g) for g in groups] + [puzzle.fen.split(" ", 1)[1]])
+                self.assertEqual(to_fen(load_pieces(text)), puzzle.fen)
+
+    def test_short_input_matches_fen_and_special_moves(self):
+        for pieces, fen in [
+            ("Ke5 Qd1 | Kh7 | w", "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"),
+            ("Kh7 Bg7 Ra5 Pg5 Pf3 Pg3 | kh5 pf5 | w - f6 0 2",
+             "8/6BK/8/R4pPk/8/5PP1/8/8 w - f6 0 2"),
+            ("Ke1 Ra1 Qb4 Bg5 Ng3 | Kd3 | w Q -", "8/8/8/6B1/1Q6/3k2N1/8/R3K3 w Q - 0 1"),
+            ("Kg1 Pf2 Pg2 Ph2|Kg8 Ra8 Pf7 Pg7 Ph7|b", fixtures.BLACK_BACK_RANK_MATE1),
+        ]:
+            with self.subTest(pieces=pieces):
+                code, output = run(["solve", "--pieces", pieces])
+                self.assertEqual(code, 0, output)
+                self.assertEqual((code, output), run(["solve", "--fen", fen]))
+
+    def test_bad_coordinates_and_conflicts(self):
+        bad = [("Ke5 Kh7", "白棋"), ("Ke5|Kh7|", "走子方"), ("Ke5 | Kh7 | w K", "易位权"),
+               ("Ke5|Ke5|w", "重复"), ("Ke5 Qe5|Kh7|w", "重复"), ("Ke9|Kh7|w", "格名"),
+               ("Ze5|Kh7|w", "无法识别"), ("Ke5|Kf6|w", "相邻"), ("Ke5|Kh7|w K -", "易位权"),
+               ("Ke5 Pa8|Kh7|w", "底线"), ("Ke5|Kh7|w - d6", "过路兵")]
+        with patch("main.solve_mate") as search:
+            for text, message in bad:
+                with self.subTest(text=text):
+                    code, output = run(["solve", "--pieces", text])
+                    self.assertEqual(code, 1)
+                    self.assertIn(message, output)
+            search.assert_not_called()
+        for flag in ("--file", "--fen"):
+            self.assertEqual(run_expect_exit(["solve", "--pieces", "Ke5|Kh7|w", flag, "x"]), 2)
 
 
 class TestSolveInput(unittest.TestCase):

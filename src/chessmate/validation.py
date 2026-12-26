@@ -2,11 +2,38 @@
 
 from .attack import is_in_check
 from .constants import (
-    BLACK, CASTLING_ROOK_SQUARES, EMPTY, KING, PAWN, PAWN_PUSH_DELTA, ROOK,
-    WHITE, WHITE_HOME_ROW, make_piece, piece_type, square_name,
+    BLACK, CASTLING_ROOK_SQUARES, CHAR_TO_PIECE, EMPTY, KING, PAWN, PAWN_PUSH_DELTA, ROOK,
+    WHITE, WHITE_HOME_ROW, make_piece, parse_square_name, piece_type, square_name,
 )
-from .fen import CASTLE_BIT_TO_CHAR, parse_fen
+from .fen import CASTLE_BIT_TO_CHAR, parse_fen, to_fen
 from .position import Position, PositionError
+
+
+def load_pieces(text: str) -> Position:
+    """白棋 | 黑棋 | 走子方 [易位权 过路兵格 [半步计数 回合数]]。"""
+    parts = text.split("|")
+    if len(parts) != 3:
+        raise PositionError("按「白棋 | 黑棋 | 走子方」输入，例如 Ke5 Qd1 | Kh7 | w")
+    fields = parts[2].split()
+    if not fields or fields[0] not in ("w", "b"):
+        raise PositionError("走子方必须是 w（白先）或 b（黑先）")
+    if len(fields) == 1:
+        fields.extend(["-", "-"])
+    elif len(fields) not in (3, 5):
+        raise PositionError("走子方后可加「易位权 过路兵格」或「易位权 过路兵格 半步计数 回合数」")
+
+    board = [[EMPTY] * 8 for _ in range(8)]
+    for side, group in enumerate(parts[:2]):
+        for token in group.split():
+            if len(token) != 3 or token[0] not in CHAR_TO_PIECE:
+                raise PositionError(f"无法识别 {token}，请用 K/Q/R/B/N/P 加格名，例如 Ke5")
+            row, col = parse_square_name(token[1:])
+            if board[row][col] != EMPTY:
+                raise PositionError(f"{square_name(row, col)} 重复放置棋子")
+            symbol = token[0].lower() if side else token[0].upper()
+            board[row][col] = CHAR_TO_PIECE[symbol]
+    placement = to_fen(Position(board)).split()[0]
+    return load_position(" ".join([placement, *fields]))
 
 
 def load_position(fen: str) -> Position:

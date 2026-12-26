@@ -11,6 +11,9 @@ SQUARES = ("#f0e9d7", "#7c9e89")
 
 class Board(tk.Canvas):
     def __init__(self, parent, size=470):
+        scale = parent.winfo_fpixels("1i") / 96
+        self.margin = round(18 * scale)
+        size = round(size * scale)
         super().__init__(parent, width=size, height=size, bg=PAPER, highlightthickness=0)
         self.flipped = False
         self.cells = None
@@ -24,7 +27,7 @@ class Board(tk.Canvas):
 
     def geometry_info(self):
         w, h = self.winfo_width(), self.winfo_height()
-        step = max(1, (min(w, h) - 36) // 8)
+        step = max(1, (min(w, h) - 2 * self.margin) // 8)
         return w // 2 - 4 * step, h // 2 - 4 * step, step
 
     def square(self, r, c):
@@ -44,8 +47,8 @@ class Board(tk.Canvas):
         font = ("Segoe UI Symbol", -max(1, int(step * .84)))
         for i in range(8):
             r, c = self.square(i, i)
-            self.create_text(left-10, top+(i+.5)*step, text=8-r, fill=INK)
-            self.create_text(left+(i+.5)*step, top+8*step+10, text="abcdefgh"[c], fill=INK)
+            self.create_text(left-self.margin/2, top+(i+.5)*step, text=8-r, fill=INK)
+            self.create_text(left+(i+.5)*step, top+8*step+self.margin/2, text="abcdefgh"[c], fill=INK)
             for j in range(8):
                 row, col = self.square(i, j)
                 x, y = left+j*step, top+i*step
