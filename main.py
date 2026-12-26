@@ -17,7 +17,7 @@
 
 退出码约定（写在这里而不是散落在各函数里，便于测试与脚本化调用）：
     0  正常完成（包括「求解得出无解」——那是一个有效结论，不是错误）
-    1  FEN 非法
+    1  FEN 非法或求解局面存在明显矛盾
     2  文件读取问题（找不到文件、文件里没有可用 FEN）
     3  请求了当前无法完成的求解（例如 solve --moves 4，或 --moves 不是正整数）
     4  至少一个局面搜索超时且所有输入均可解析
@@ -51,6 +51,7 @@ from chessmate.notation import to_san, to_score  # noqa: E402
 from chessmate.position import PositionError  # noqa: E402
 from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # noqa: E402
 from chessmate.search import SearchStopped, solve_mate  # noqa: E402
+from chessmate.validation import load_position  # noqa: E402
 
 _RULE_PRESETS = {"standard": DEFAULT_RULES, "full": FULL_RULES, "simple": SIMPLE_RULES}
 
@@ -73,7 +74,7 @@ def read_fens(path: Path) -> list[tuple[int, str]]:
     支持 '#' 起始的整行注释与空行，便于在题库文件里标注每个局面的来源与预期答案。
     """
     entries = []
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         line = raw.split("#", 1)[0].strip()
         if line:
             entries.append((lineno, line))
@@ -111,17 +112,24 @@ def collect_targets(args: argparse.Namespace) -> list[tuple[int, str]] | None:
     if not args.file.is_file():
         print(f"找不到文件: {args.file}", file=sys.stderr)
         return None
-    targets = read_fens(args.file)
+    try:
+        targets = read_fens(args.file)
+    except UnicodeDecodeError:
+        print(f"无法读取 {args.file}，请使用 UTF-8 编码的 FEN 文件。", file=sys.stderr)
+        return None
+    except OSError as exc:
+        print(f"无法读取 {args.file}：{exc}", file=sys.stderr)
+        return None
     if not targets:
         print(f"文件中没有可用的 FEN: {args.file}", file=sys.stderr)
         return None
     return targets
 
 
-def parse_or_report(fen: str, stream):
-    """解析 FEN，失败时打印原因并返回 None。"""
+def parse_or_report(fen: str, stream, *, for_solve: bool = False):
+    """仅在求解时执行局面一致性检查，保留其他命令对合成夹具的支持。"""
     try:
-        return parse_fen(fen)
+        return load_position(fen) if for_solve else parse_fen(fen)
     except (FenError, PositionError) as exc:
         print(f"[非法 FEN] {fen}\n  -> {exc}", file=stream)
         return None
@@ -243,7 +251,7 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
             print("-" * 40, file=stream)
         if lineno:
             print(f"# 第 {lineno} 行", file=stream)
-        position = parse_or_report(fen, stream)
+        position = parse_or_report(fen, stream, for_solve=True)
         if position is None:
             failures += 1
             continue
@@ -327,10 +335,11 @@ def build_parser() -> argparse.ArgumentParser:
         group.add_argument("--fen", help="单个 FEN 字符串")
         group.add_argument("--file", type=Path, help="FEN 列表文件（'#' 起始为注释行）")
 
-    def add_rules_argument(sub: argparse.ArgumentParser) -> None:
+    def add_rules_argument(sub: argparse.ArgumentParser, default: str = "standard") -> None:
         """规则集开关只对着法生成与求解有意义，因此不挂在 show 上。"""
-        sub.add_argument("--rules", choices=sorted(_RULE_PRESETS), default="standard",
-                         help="规则集预设（默认 standard：开启易位权与吃过路兵，升变只到后）")
+        sub.add_argument("--rules", choices=sorted(_RULE_PRESETS), default=default,
+                         help="默认 %(default)s。full 可升后、车、象、马，standard 只升后，"
+                              "simple 还关闭易位和吃过路兵")
 
     show = subparsers.add_parser("show", help="解析并渲染一个或多个 FEN 局面")
     add_position_arguments(show)
@@ -356,8 +365,9 @@ def build_parser() -> argparse.ArgumentParser:
     solve = subparsers.add_parser(
         "solve", help=f"求解「N 步以内将杀」（当前支持 N=1..{MAX_SOLVABLE_MOVES}）")
     add_position_arguments(solve)
-    add_rules_argument(solve)
-    solve.add_argument("--moves", type=int, default=1, help="将杀步数 1..3")
+    add_rules_argument(solve, default="full")
+    solve.add_argument("--moves", type=int, default=MAX_SOLVABLE_MOVES,
+                       help="将杀步数上限 1..3，默认 %(default)s")
     solve.add_argument("--limit", type=float, default=30, help="每题秒数上限，默认 30")
     solve.add_argument("--board", action="store_true", help="渲染原始局面与将杀后的局面")
     solve.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")

@@ -1,8 +1,8 @@
 # ChessMateSolver 一步杀题库（Stage 3）
 #
 # 格式：每行一个 FEN，'#' 之后为注释，空行忽略。可用命令：
-#   python main.py solve --file examples/mate_in_one.fen
-#   python main.py solve --file examples/mate_in_one.fen --board --unicode
+#   python main.py solve --moves 1 --file examples/mate_in_one.fen
+#   python main.py solve --moves 1 --file examples/mate_in_one.fen --board --unicode
 #
 # 交叉验证方法见 docs/test_report.md。第 9、10 题在 simple 下无解。
 #

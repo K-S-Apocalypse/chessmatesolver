@@ -1,11 +1,21 @@
 # ChessMateSolver
 
-用 Python 实现的国际象棋**「N 步以内将杀」求解器**：输入一个 FEN 局面，输出
-**当前走子方**能否在 N 步内将杀、完整的将杀着法序列，以及搜索访问的节点数。
+用 Python 实现的国际象棋**一至三步强制将杀求解器**。可以自行摆棋或输入 FEN。
+程序为当前走子方寻找最短的强制将杀，并展示对手尽量延迟将杀时的一条主线。
 
 北京大学 2026 秋 CS101 课程大作业。
 
 ---
+
+## 求解自己的题目
+
+在项目根目录运行 `python gui.py`。启动后直接进入自定义局面，默认 **3 步、`full` 规则、每题 30 秒**。
+
+- **新建摆棋**打开空棋盘。选择棋子后左键放置，右键删除，指定白先或黑先，再点「应用局面」。点击「编辑局面」可以从当前显示的局面继续调整。
+- **FEN 输入**支持粘贴四至六段 FEN。按回车预览，或直接点「开始求解」。更改输入会清空旧棋谱、棋盘和统计。
+- **示例题库**按题目设置推荐步数。重新输入 FEN 或应用摆棋后，自动恢复进入题库前的自定义步数、规则和限时。设置在当前窗口内保留。
+
+易位权和过路兵格会改变合法着法。空棋盘默认这两项均为 `-`，题目另有指定时请填写。求解前会检查双方的王、底线兵、易位权和过路兵信息。[校验范围](docs/rules_scope.md)列出具体条件。
 
 ## 快速演示
 
@@ -13,7 +23,7 @@
 
 ```bash
 python gui.py
-python main.py solve --moves 3 --rules full --fen "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"
+python main.py solve --fen "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"
 ```
 
 第二条命令返回 **`1. Kf6 Kg8 2. Qg4+ Kf8 3. Qc8#`**。可以在桌面端切换防守，观察对手如何延长将杀过程。
@@ -22,19 +32,21 @@ python main.py solve --moves 3 --rules full --fen "8/7k/8/4K3/8/8/8/3Q4 w - - 0 
 2. 在「防守分支」里选 `Kh6`。白方下一手 `Qh1#` 即可将杀。
 3. 再点 `1. Kf6`，切回 `Kg8`。这次需要两步才能将杀，点「播放」看完整变化。
 
-桌面端默认使用 `full`。命令行默认使用 `standard`，只允许兵升变为后。
-对比两个入口时应选同一规则。第 1 题能直接显示这种区别，只有 `full` 能找到 `1. e8=R Kh5 2. Rh8#`。
+桌面自定义题和命令行 `solve` 现在都默认搜索三步并允许四种升变。以前的 CLI 默认设置可用 `--moves 1 --rules standard` 复现。对照第 1 题，`full` 能找到 `1. e8=R Kh5 2. Rh8#`，只升后的 `standard` 在两步内无解。
 
 ## 当前进度
 
-| 阶段 | 已实现的功能与验收依据 |
+自定义输入第一阶段已完成。桌面和 CLI 求解共用局面校验，EXE 打包仍暂停。
+详见[项目进度与规划](docs/roadmap.md)，其中列出了当前默认值、实测样例和各阶段验收条件。
+
+| 阶段 | 功能与状态 |
 | :--- | :--- |
 | Stage 0–4.5 | FEN、合法着法、将杀与逼和判定、迭代加深、Alpha-Beta、SAN 与 UCI 输出 |
 | Stage 5 | 三步杀、置换表、走法排序、限时和取消，附[性能测量](benchmarks/results.csv) |
 | Stage 6 | 易位、吃过路兵和四种升变，附[规则对照](docs/rules_scope.md) |
 | Stage 7 | 20 道题的最短杀步核验和随机对局检查，见[验证报告](docs/test_report.md) |
 | Stage 8 | Tkinter 桌面端支持 FEN、摆棋、翻转、回放、复制当前 FEN 和防守分支 |
-| Stage 9 | 已整理测试与性能数据。提交前还需作者核实个人贡献、准备截图和课程提交文档并标明最终版本 |
+| Stage 9（进行中） | 已统一自定义求解入口并整理验证数据。后续计划为结果复核、扩展测试和课程材料 |
 
 ---
 
@@ -325,7 +337,7 @@ python main.py perft --legal --depth 4
 # 求解一步杀：给出 SAN 棋谱（附 UCI）、终局局面与访问节点数
 python main.py solve --fen "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
 
-# 求解两步杀：逐半着打印主线（--moves 默认为 1）
+# 求解两步杀：逐半着打印主线（指定两步上限）
 python main.py solve --moves 2 --fen "7k/8/8/8/8/8/1R6/R5K1 w - - 0 1"
 
 # 连棋盘一起渲染（原始局面 + 将杀后的局面）
@@ -335,13 +347,13 @@ python main.py solve --fen "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1" --board --unic
 python main.py solve --moves 2 --fen "7k/8/8/8/8/8/1R6/R5K1 w - - 0 1" --time
 
 # 批量求解题库
-python main.py solve --file examples/mate_in_one.fen
+python main.py solve --moves 1 --file examples/mate_in_one.fen
 python main.py solve --moves 2 --file examples/mate_in_two.fen
 python main.py solve --moves 3 --rules full --limit 30 --file examples/mate_in_three.fen
 ```
 
-`--moves` 支持 1 到 3，默认 1。`--limit` 指每题的搜索秒数，默认 30，必须为有限正数。
-正常完成返回 0，包含指定步数内无解。FEN 非法返回 1，文件错误返回 2，
+`solve` 的 `--moves` 支持 1 到 3，默认 3，`--rules` 默认 `full`。`moves` 和 `perft` 仍默认 `standard`。`--limit` 指每题的搜索秒数，默认 30，必须为有限正数。
+正常完成返回 0，包含指定步数内无解。FEN 格式错误或求解局面矛盾返回 1，文件错误返回 2，
 不支持的步数或无效限时返回 3，超时返回 4。批量运行会继续处理下一题，若同时有非法 FEN 和超时则返回 1。
 
 **Windows 编码提示**：控制台默认可能是 GBK，会让中文与 Unicode 棋子变成乱码。
@@ -425,7 +437,7 @@ depth 1/2/3 的节点数与社区公开的合法 perft 值逐位相同，这是�
 $ python main.py solve --fen "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
 输入 FEN : 6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1
 局面状态 : 进行中（走子方有合法着法，未被将军）
-求解目标 : 白方在 1 步以内将杀（规则集 standard）
+求解目标 : 白方在 3 步以内将杀（规则集 full）
 结论     : 白方可在 1 步内将杀
 将杀着法 : 1. Ra8#
            UCI: a1a8
@@ -437,7 +449,7 @@ $ python main.py solve --fen "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"
 $ python main.py solve --fen "r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1"
 输入 FEN : r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1
 局面状态 : 进行中（走子方有合法着法，未被将军）
-求解目标 : 黑方在 1 步以内将杀（规则集 standard）
+求解目标 : 黑方在 3 步以内将杀（规则集 full）
 结论     : 黑方可在 1 步内将杀
 将杀着法 : 1... Ra1#
            UCI: a8a1
@@ -458,7 +470,7 @@ SAN 给学习者看，UCI 让评阅者能与测试夹具、外部引擎逐字对
 无解时的输出同样明确，并且措辞限定在搜索深度之内：
 
 ```
-$ python main.py solve --fen "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+$ python main.py solve --moves 1 --fen "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 ...
 结论     : 白方在 1 步以内无法将杀
 访问节点 : 21
@@ -471,7 +483,7 @@ $ python main.py solve --fen "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq
 $ python main.py solve --moves 2 --fen "7k/8/8/8/8/8/1R6/R5K1 w - - 0 1"
 输入 FEN : 7k/8/8/8/8/8/1R6/R5K1 w - - 0 1
 局面状态 : 进行中（走子方有合法着法，未被将军）
-求解目标 : 白方在 2 步以内将杀（规则集 standard）
+求解目标 : 白方在 2 步以内将杀（规则集 full）
 结论     : 白方可在 2 步内将杀
 将杀着法 : 1. Rb7 Kg8 2. Ra8#
            UCI: b2b7 h8g8 a1a8
@@ -497,7 +509,7 @@ $ python main.py solve --moves 2 --fen "8/7k/5K2/Q7/5p2/8/8/8 w - - 0 1"
 逼和陷阱也能绕开。下例 `1.Qc6??` 会立刻逼和，正解是 `1.Kd6!`：
 
 ```
-$ python main.py solve --moves 2 --fen "3k4/8/4K3/8/2Q5/8/8/4p3 w - - 0 1"
+$ python main.py solve --moves 2 --fen "3k4/8/4K3/8/2Q5/8/8/8 w - - 0 1"
 将杀着法 : 1. Kd6 Ke8 2. Qg8#
            UCI: e6d6 d8e8 c4g8
 访问节点 : 472
@@ -505,7 +517,7 @@ $ python main.py solve --moves 2 --fen "3k4/8/4K3/8/2Q5/8/8/4p3 w - - 0 1"
 
 [离线样例](examples/solve_output.txt)包含 22 段命令输出。另有[一步题](examples/mate_in_one.fen)、
 [两步题](examples/mate_in_two.fen)和[三步题](examples/mate_in_three.fen)。
-两步文件中第 4、6、8 题含未升变的底线兵，用于 CLI 的合成回归测试，桌面题库与外部核验会排除它们。
+两步文件第 4、6、8 题已去掉底线兵，保留为 CLI 示例。原始合成局面仍可用于底层测试。
 
 ### 合法 perft：Stage 3 最有力的外部对照
 
@@ -526,8 +538,8 @@ depth 1–4 的 **20 / 400 / 8902 / 197281** 与社区公布的合法 perft 表�
 
 ## 测试与结果
 
-Python 3.13.15 下，安装开发依赖并启用 Tkinter 测试后，**495 项全部通过**。
-复制到临时目录并禁用第三方包后，492 项通过，3 项可选测试跳过。
+Python 3.13.15 下，安装开发依赖并启用 Tkinter 测试后，**504 项全部通过**。
+复制到临时目录并禁用第三方包后，501 项通过，3 项可选测试跳过。
 随机对局检查了 1,000 个局面，20 道题在 `full` 下与 python-chess 独立枚举的结果一致。
 Stockfish 18 给出明确杀步的 15 题全部一致，其余 5 题未计入引擎一致率。
 复现命令与未判定样本见[验证报告](docs/test_report.md)。
@@ -550,7 +562,8 @@ Stockfish 18 给出明确杀步的 15 题全部一致，其余 5 题未计入引
 | `test_notation.py` | SAN 的每种记法各钉一个已探测的答案（棋子字母、兵推/兵吃/吃过路兵、升变与低升变、三档消歧、`+`/`#` 后缀、易位、PGN 回合号）；**逼和不加后缀**（并断言走完确实逼和，保证测的是真逼和）；记谱不改动局面（FEN 与 Zobrist 键前后比对）；**结构性对拍**：每个夹具的每个合法着法都断言 SAN 的落点 == `move.to_square`、首字母 == 出发格上的棋子、含 `x` 当且仅当吃子，且 **SAN 在合法着法列表上是单射**（这正是消歧规则要保证的性质） |
 | `test_cli.py` | 四个子命令的退出码与关键输出；`--rules` / `--legal` / `--time` 开关对输出的可见影响；`--moves 4` 返回 3 并说明原因；两步杀主线逐半着打印；**SAN 与 UCI 双写**（两者都必须出现）；`moves --legal` 才给 SAN 行；非法 FEN / 缺失文件 / 空文件的错误路径；批量求解不因单个坏输入中断；stdout 与 stderr 的分工 |
 | `test_mate_three.py` | 三步杀、双方先手、置换表、超时和取消 |
-| `test_desktop.py` | 题库、特殊着法、后台任务、窗口操作、长短防守分支反复切换 |
+| `test_validation.py` | 共享校验、易位和过路兵边界、混合批量输入与编码错误 |
+| `test_desktop.py` | 自定义设置与题库隔离、摆棋和 FEN 求解一致性、旧结果清理、题库、特殊着法、后台任务、窗口操作、长短防守分支反复切换 |
 | `test_verify.py` | 引擎评分视角、未判定与分歧的分类，可选安装 python-chess |
 
 **已覆盖的边界与异常情况**
@@ -619,6 +632,7 @@ chessmatesolver/
 │   ├── move.py             Move 数据类与 UCI 记谱
 │   ├── position.py         Position：棋盘矩阵 + 三项局外状态；make/unmake
 │   ├── fen.py              FEN 解析与序列化
+│   ├── validation.py       桌面端与命令行共用的求解输入校验
 │   ├── zobrist.py          Zobrist 随机表与增量哈希
 │   ├── attack.py           攻击检测（反向射线 + 正向攻击矩阵两套实现）
 │   ├── movegen.py          伪合法着法生成、perft 自检、UCI 着法查找
@@ -639,7 +653,7 @@ chessmatesolver/
 │   ├── expected_output.txt     show 子命令的期望输出
 │   ├── movegen_output.txt      moves / perft 子命令的期望输出
 │   └── solve_output.txt        solve 子命令与 --legal 开关的期望输出
-├── docs/                   规则范围、验证报告与协作记录
+├── docs/                   项目规划、规则范围、验证报告与协作记录
 ├── main.py                 命令行入口（show / moves / perft / solve）
 ├── requirements.txt        运行依赖（为空）
 └── requirements-dev.txt    开发依赖（pytest、python-chess）
@@ -655,9 +669,9 @@ chessmatesolver/
 ## 局限与改进
 
 - 两个入口都只开放 1–3 步。分支多的局面可能超时，目标深度的答案仍然未知。
-- CLI 默认只允许升后，核对标准棋题请指定 `--rules full`。桌面端默认允许四种升变。
+- `solve` 和桌面端默认允许四种升变。手动选择 `standard` 会漏掉依赖低升变的解。
 - `full` 包含易位、吃过路兵和四种升变。当前不判五十步规则、三次重复或子力不足和棋。
-- FEN 解析检查格式和基本结构，不证明局面能由合法对局到达。桌面端还拒绝底线兵和非走子方被将军。
+- 求解入口检查局面中可直接识别的矛盾，无法证明局面能由合法对局到达。
 - 目前不接受 SAN 棋谱作为输入，不支持 Chess960。下一步可扩充三步题，增加不同子力组合和防守分支。
 
 ## 来源与 AI 使用声明

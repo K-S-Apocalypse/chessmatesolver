@@ -38,20 +38,23 @@ class App:
         self.index = 0
         self.prefix = None
         self.fen = tk.StringVar()
+        self.loading_example = False
+        self.saved_custom_settings = None
         self.library = list(puzzles())
 
         header = ttk.Frame(root, padding=(20, 14, 20, 6))
         header.pack(fill="x")
         ttk.Label(header, text="ChessMateSolver", font=("Segoe UI", 18, "bold"),
                   foreground=GREEN).pack(side="left")
-        ttk.Button(header, text="摆棋", command=self.edit).pack(side="right", padx=(8, 0))
+        ttk.Button(header, text="新建摆棋", style="Go.TButton",
+                   command=lambda: self.edit(blank=True)).pack(side="right", padx=(8, 0))
         titles = [f"{n:02}   ·   {d} 步以内   ·   {'黑' if fen.split()[1]=='b' else '白'}先"
                   for n, (d, fen) in enumerate(self.library, 1)]
         titles[0] = "01   ·   升变练习   ·   白先"
         self.library_box = ttk.Combobox(header, state="readonly", values=titles, width=25)
         self.library_box.pack(side="right")
         self.library_box.bind("<<ComboboxSelected>>", self.choose)
-        ttk.Label(header, text="题库").pack(side="right", padx=8)
+        ttk.Label(header, text="示例题库").pack(side="right", padx=8)
 
         bar = ttk.Frame(root, padding=(20, 4))
         bar.pack(fill="x")
@@ -73,6 +76,7 @@ class App:
         tools.pack(fill="x", padx=10)
         self.turn = ttk.Label(tools, font=("Microsoft YaHei UI", 11, "bold"))
         self.turn.pack(side="left")
+        ttk.Button(tools, text="编辑局面", command=self.edit).pack(side="right")
         ttk.Button(tools, text="翻转", command=self.flip).pack(side="right")
         ttk.Button(tools, text="复制当前 FEN", command=self.copy).pack(side="right", padx=6)
         controls = ttk.Frame(left)
@@ -94,10 +98,10 @@ class App:
             box = ttk.Combobox(row, state="readonly", values=values, width=19)
             box.current(index)
             box.pack(side="right")
-            box.bind("<<ComboboxSelected>>", lambda e: self.load())
+            box.bind("<<ComboboxSelected>>", self.settings_changed)
             return box
 
-        self.depth = choice("步数上限", (1, 2, 3), 1)
+        self.depth = choice("步数上限", (1, 2, 3), 2)
         self.rules = choice("规则", tuple(RULES), 0)
         self.limit = choice("限时（秒）", (1, 5, 10, 30, 60, 120), 3)
         actions = ttk.Frame(side)
@@ -122,45 +126,65 @@ class App:
                                activestyle="none", fg=INK)
         self.line.pack(expand=True, fill="both", pady=8)
         self.line.bind("<<ListboxSelect>>", self.select)
-        self.library_box.current(0)
-        self.choose()
+        self.clear_position()
+        self.message.configure(text="点击「新建摆棋」或粘贴 FEN 后加载，也可选择示例题。")
         self.fen_trace = self.fen.trace_add("write", self.dirty)
         self.poll_id = root.after(60, self.poll)
 
     def choose(self, event=None):
+        if self.saved_custom_settings is None:
+            self.saved_custom_settings = self.depth.get(), self.rules.get(), self.limit.get()
+            self.rules.current(0)
+            self.limit.set(30)
         depth, fen = self.library[self.library_box.current()]
         self.depth.set(depth)
-        self.loaded = fen
-        self.fen.set(fen)
+        self.loading_example = True
+        try:
+            self.fen.set(fen)
+        finally:
+            self.loading_example = False
         self.load()
 
-    def dirty(self, *args):
-        if self.fen.get().strip() != self.loaded:
-            self.cancel()
-            self.pause()
-            self.library_box.set("")
-            self.reply.configure(state="disabled")
-            self.message.configure(text="输入已更改，加载后更新棋盘")
+    def settings_changed(self, event):
+        if self.fen.get().strip():
+            self.load()
 
-    def load(self):
+    def enter_custom(self):
+        if self.saved_custom_settings is not None:
+            depth, rules, limit = self.saved_custom_settings
+            self.depth.set(depth)
+            self.rules.set(rules)
+            self.limit.set(limit)
+            self.saved_custom_settings = None
+            self.library_box.set("")
+
+    def dirty(self, *args):
+        if not self.loading_example:
+            self.enter_custom()
+            self.clear_position()
+            self.message.configure(text="输入已更改，按回车加载或直接开始求解。")
+
+    def clear_position(self):
         self.cancel()
         self.pause()
         self.stats.configure(text="")
         self.line.delete(0, "end")
         self.frames = []
+        self.index = 0
         self.root_mate_in = None
         self.prefix = None
+        self.options = {}
         self.reply.set("")
         self.reply.configure(state="disabled")
-        self.loaded = self.fen.get().strip()
-        if self.library_box.current() >= 0 and self.loaded != self.library[self.library_box.current()][1]:
-            self.library_box.set("")
+        self.board.show([[0]*8 for _ in range(8)])
+        self.turn.configure(text="未加载")
+
+    def load(self):
+        self.clear_position()
         try:
-            pos = load_position(self.loaded)
+            pos = load_position(self.fen.get())
         except ValueError as exc:
             self.message.configure(text=f"局面无效\n{str(exc)[:90]}")
-            self.board.show([[0]*8 for _ in range(8)])
-            self.turn.configure(text="未加载")
             return False
         self.active_rules = RULES[self.rules.get()]
         self.display(playback(pos, (), self.active_rules))
@@ -198,7 +222,7 @@ class App:
 
     def update_replies(self):
         self.options = defenses(self.frames, self.index, self.active_rules)
-        if self.options and self.jobs.future is None and self.loaded == self.fen.get().strip():
+        if self.options and self.jobs.future is None:
             self.reply.configure(values=list(self.options), state="readonly")
             current = self.frames[self.index+1].move
             self.reply.set(next(san for san, move in self.options.items() if move == current))
@@ -311,11 +335,11 @@ class App:
         else:
             self.pause()
 
-    def edit(self):
+    def edit(self, blank=False):
         from .editor import Editor
         self.pause()
         self.cancel()
-        pos = self.frames[self.index].position if self.frames else None
+        pos = self.frames[self.index].position if self.frames and not blank else None
         Editor(self.root, pos, self.apply_editor)
 
     def apply_editor(self, fen):

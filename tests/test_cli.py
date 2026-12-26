@@ -287,7 +287,13 @@ class TestSolve(unittest.TestCase):
         code, out = run(["solve"])
         self.assertEqual(code, 0)
         self.assertIn("输入 FEN : " + fixtures.START, out)
-        self.assertIn("无法将杀", out)
+        self.assertIn("3 步以内将杀（规则集 full）", out)
+        self.assertIn("3 步以内无法将杀", out)
+
+    def test_explicit_legacy_defaults(self):
+        code, out = run(["solve", "--moves", "1", "--rules", "standard"])
+        self.assertEqual(code, 0)
+        self.assertIn("1 步以内将杀（规则集 standard）", out)
         self.assertIn("访问节点 : 21", out)
 
     def test_solves_the_back_rank_mate(self):
@@ -324,7 +330,7 @@ class TestSolve(unittest.TestCase):
 
     def test_no_solution_does_not_claim_impossibility(self):
         """无解的措辞必须限定在当前深度内，不能说成「不可能将杀」。"""
-        _, out = run(["solve", "--fen", fixtures.START])
+        _, out = run(["solve", "--moves", "1", "--fen", fixtures.START])
         self.assertIn("无法将杀", out)
         self.assertIn("不代表该局面不可能将杀", out)
         self.assertNotIn("将杀着法", out)
@@ -377,22 +383,22 @@ class TestSolve(unittest.TestCase):
 
     def test_stalemate_trap_is_routed_around(self):
         """Qc6?? 会逼和，输出必须给出绕开它的正解。"""
-        _, out = run(["solve", "--moves", "2", "--fen", fixtures.STALEMATE_TRAP_MATE2])
+        _, out = run(["solve", "--moves", "2", "--fen", "3k4/8/4K3/8/2Q5/8/8/8 w - - 0 1"])
         self.assertIn("将杀着法 : 1. Kd6 Ke8 2. Qg8#", out)
         self.assertIn("UCI: e6d6 d8e8 c4g8", out)
         self.assertNotIn("c4c6", out)
 
     def test_position_with_only_a_stalemate_reports_no_mate(self):
-        _, out = run(["solve", "--moves", "2", "--fen", fixtures.ONLY_STALEMATE])
+        _, out = run(["solve", "--moves", "2", "--fen", "8/7k/8/1Q6/8/8/1K6/8 w - - 0 1"])
         self.assertIn("无法将杀", out)
         self.assertNotIn("将杀着法", out)
 
     def test_underpromotion_mate_needs_the_full_ruleset(self):
-        """默认档只升后，这个局面会报无解；--rules full 才解得出升变为车。"""
-        _, standard = run(["solve", "--moves", "2", "--fen", fixtures.UNDERPROMOTION_MATE2])
+        """自定义题默认允许升变为车，显式只升后时两步内无解。"""
+        fen = "8/4P3/8/K7/7k/8/6Q1/8 w - - 0 1"
+        _, standard = run(["solve", "--moves", "2", "--fen", fen, "--rules", "standard"])
         self.assertIn("无法将杀", standard)
-        _, full = run(["solve", "--moves", "2", "--fen", fixtures.UNDERPROMOTION_MATE2,
-                       "--rules", "full"])
+        _, full = run(["solve", "--fen", fen])
         self.assertIn("将杀着法 : 1. e8=R Kh5 2. Rh8#", full)
         self.assertIn("UCI: e7e8r h4h5 e8h8", full)
 

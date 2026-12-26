@@ -192,7 +192,10 @@ def _parse_counter(field: str, label: str, minimum: int) -> int:
     # isascii() 是为了排除 '²'、'٩' 这类 isdigit() 为真但语义不符的 Unicode 数字
     if not (field.isascii() and field.isdigit()):
         raise FenError(f"{label}段应为非负整数，实际 {field!r}")
-    value = int(field)
+    try:
+        value = int(field)
+    except ValueError as exc:
+        raise FenError(f"{label}段数字过长，请检查输入。") from exc
     if value < minimum:
         raise FenError(f"{label}段应 >= {minimum}，实际 {value}")
     return value

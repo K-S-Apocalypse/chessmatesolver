@@ -8,13 +8,17 @@ from chessmate.fen import START_FEN, to_fen
 from chessmate.legal import generate_legal_moves, Status
 from chessmate.rules import FULL_RULES
 from chessmate_gui.model import Jobs, branch, defenses, load_position, playback, puzzles
+from tests.test_cli import run
 
 BRANCH_FEN = "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"
 
 
 class TestPlayback(unittest.TestCase):
     def test_library(self):
-        for _, fen in puzzles():
+        library = list(puzzles())
+        self.assertEqual(len(library), 20)
+        self.assertEqual(library[19], (3, BRANCH_FEN))
+        for _, fen in library:
             self.assertEqual(to_fen(load_position(fen)), fen)
         for fen in ("bad", "8/8/8/8/8/8/6k1/6K1 w - - 0 1",
                     "P6k/8/8/8/8/8/8/K7 w - - 0 1"):
@@ -70,9 +74,16 @@ class TestPlayback(unittest.TestCase):
 @unittest.skipUnless(os.getenv("CHESSMATE_TK_TEST"), "requires a desktop")
 class TestWindow(unittest.TestCase):
     def setUp(self):
+        import tkinter as tk
+        from chessmate_gui.app import App
+
         # Run after app.close, before the next test starts a worker that could
         # otherwise collect Tk objects left over from a previous interpreter.
         self.addCleanup(gc.collect)
+        root = tk.Tk()
+        root.withdraw()
+        self.app = App(root)
+        self.addCleanup(self.app.close)
 
     def wait_for_result(self, app):
         end = time.monotonic() + 10
@@ -82,15 +93,8 @@ class TestWindow(unittest.TestCase):
         self.assertIsNone(app.jobs.future, app.message.cget("text"))
 
     def test_window_switch_defenses(self):
-        import tkinter as tk
-        from chessmate_gui.app import App
-
-        root = tk.Tk()
-        root.withdraw()
-        app = App(root)
-        self.addCleanup(app.close)
+        app = self.app
         app.fen.set(BRANCH_FEN)
-        app.depth.set(3)
         app.solve()
         self.wait_for_result(app)
         self.assertEqual(len(app.frames), 6)
@@ -103,15 +107,91 @@ class TestWindow(unittest.TestCase):
             self.assertEqual(app.frames[-1].state, Status.CHECKMATE)
             self.assertEqual(app.index, 2)
 
-    def test_window(self):
-        import tkinter as tk
-        from chessmate_gui.app import App
+    def test_editor_after_one_move_example_matches_fen_and_cli(self):
+        from chessmate.constants import CHAR_TO_PIECE
         from chessmate_gui.editor import Editor
 
-        root = tk.Tk()
-        root.withdraw()
-        app = App(root)
-        self.addCleanup(app.close)
+        app = self.app
+        self.assertEqual(app.depth.get(), "3")
+        self.assertFalse(app.fen.get())
+        app.library_box.current(1)
+        app.choose()
+        self.assertEqual(app.depth.get(), "1")
+        app.rules.current(2)
+        app.edit(blank=True)
+        editor = next(x for x in app.root.winfo_children() if isinstance(x, Editor))
+        editor.commit()
+        self.assertIn("缺少王", editor.error.cget("text"))
+        self.assertTrue(editor.winfo_exists())
+        for row, col, piece in [(1, 7, "k"), (3, 4, "K"), (7, 3, "Q")]:
+            editor.board.cells[row][col] = CHAR_TO_PIECE[piece]
+        editor.fields[0].set("K")
+        editor.commit()
+        self.assertIn("易位权", editor.error.cget("text"))
+        editor.fields[0].set("-")
+        editor.commit()
+        self.assertFalse(editor.winfo_exists())
+        self.assertEqual(app.fen.get(), BRANCH_FEN)
+        self.assertEqual(app.library_box.current(), -1)
+        self.assertEqual(app.depth.get(), "3")
+        self.assertIs(app.active_rules, FULL_RULES)
+        app.solve()
+        self.wait_for_result(app)
+        self.assertEqual(app.root_mate_in, 3)
+        line = " ".join(frame.move.to_uci() for frame in app.frames[1:])
+        code, output = run(["solve", "--fen", BRANCH_FEN])
+        self.assertEqual(code, 0)
+        self.assertIn("3 步以内将杀（规则集 full）", output)
+        self.assertIn("UCI: " + line, output)
+        app.library_box.current(1)
+        app.choose()
+        app.fen.set(BRANCH_FEN)
+        app.solve()
+        self.wait_for_result(app)
+        self.assertEqual(app.root_mate_in, 3)
+        self.assertEqual(app.frames[-1].state, Status.CHECKMATE)
+
+    def test_custom_preferences_survive_multiple_examples(self):
+        app = self.app
+        app.depth.set(2)
+        app.rules.current(1)
+        app.limit.set(5)
+        for index in (1, 19):
+            app.library_box.current(index)
+            app.choose()
+        app.fen.set(BRANCH_FEN)
+        self.assertEqual(app.depth.get(), "2")
+        self.assertEqual(app.rules.current(), 1)
+        self.assertEqual(app.limit.get(), "5")
+        app.solve()
+        self.wait_for_result(app)
+        self.assertIn("2 步内无强制将杀", app.message.cget("text"))
+
+    def test_invalid_input_clears_old_result_immediately(self):
+        app = self.app
+        app.library_box.current(0)
+        app.choose()
+        app.solve()
+        self.wait_for_result(app)
+        app.jump(1)
+        self.assertTrue(app.options)
+        app.fen.set("8/8/8/8/8/8/5k2/4K3 w - - 0 1")
+        self.assertFalse(app.frames)
+        self.assertFalse(app.options)
+        self.assertEqual(app.line.size(), 0)
+        self.assertFalse(app.stats.cget("text"))
+        self.assertIsNone(app.root_mate_in)
+        app.solve()
+        self.assertIn("相邻", app.message.cget("text"))
+        self.assertIsNone(app.jobs.future)
+        self.assertFalse(any(any(row) for row in app.board.cells))
+
+    def test_window(self):
+        from chessmate_gui.editor import Editor
+
+        app = self.app
+        app.library_box.current(0)
+        app.choose()
         app.solve()
         self.wait_for_result(app)
         self.assertEqual(len(app.frames), 4, app.message.cget("text"))
@@ -126,7 +206,7 @@ class TestWindow(unittest.TestCase):
         self.assertIsNone(app.timer)
         self.assertEqual(len(app.frames), 1)
         app.edit()
-        editor = next(x for x in root.winfo_children() if isinstance(x, Editor))
+        editor = next(x for x in app.root.winfo_children() if isinstance(x, Editor))
         editor.commit()
         self.assertFalse(editor.winfo_exists())
         app.fen.set("bad")

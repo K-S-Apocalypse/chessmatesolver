@@ -7,14 +7,12 @@ from pathlib import Path
 from threading import Event
 from time import perf_counter
 
-from chessmate.attack import is_in_check
-from chessmate.constants import PAWN, piece_type
-from chessmate.fen import parse_fen
 from chessmate.legal import generate_legal_moves, status, Status
 from chessmate.move import Move
 from chessmate.notation import to_san
 from chessmate.position import Position
 from chessmate.search import solve_mate
+from chessmate.validation import load_position
 
 
 def puzzles():
@@ -23,21 +21,9 @@ def puzzles():
     for depth, word in enumerate(("one", "two", "three"), 1):
         path = directory / f"mate_in_{word}.fen"
         for line in path.read_text(encoding="utf-8-sig").splitlines():
-            fen = line.partition("#")[0].strip()
-            if fen:
-                # Legacy test files include deliberately synthetic back-rank pawns.
-                ranks = fen.split()[0].split("/")
-                if not any(ch in "Pp" for ch in ranks[0] + ranks[-1]):
-                    yield depth, fen
-
-
-def load_position(fen):
-    pos = parse_fen(fen)
-    if is_in_check(pos, pos.them()):
-        raise ValueError("非走子方的王正在被将军，请检查走子方或棋子位置。")
-    if any(piece_type(p) == PAWN for row in (pos.board[0], pos.board[7]) for p in row):
-        raise ValueError("第一或第八排不能有未升变的兵。")
-    return pos
+            fen, _, note = line.partition("#")
+            if fen.strip() and note.strip() != "cli-only":
+                yield depth, fen.strip()
 
 
 @dataclass(frozen=True)
