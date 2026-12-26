@@ -3,10 +3,10 @@ import tkinter as tk
 
 from chessmate.constants import BLACK, PIECE_TO_UNICODE
 
-PAPER = "#f5f6f2"
+PAPER = "#eef2ef"
 INK = "#192e2a"
-GREEN = "#16654f"
-SQUARES = ("#f0e9d7", "#7c9e89")
+GREEN = "#10664f"
+SQUARES = ("#f5ecd6", "#779b87")
 
 
 class Board(tk.Canvas):
@@ -44,11 +44,11 @@ class Board(tk.Canvas):
             return
         self.delete("all")
         left, top, step = self.geometry_info()
-        font = ("Segoe UI Symbol", -max(1, int(step * .84)))
+        font = ("Segoe UI Symbol", -max(1, int(step * .86)))
         for i in range(8):
             r, c = self.square(i, i)
-            self.create_text(left-self.margin/2, top+(i+.5)*step, text=8-r, fill=INK)
-            self.create_text(left+(i+.5)*step, top+8*step+self.margin/2, text="abcdefgh"[c], fill=INK)
+            self.create_text(left-self.margin/2, top+(i+.5)*step, text=8-r, fill="#536b63", font=("Segoe UI", 9, "bold"))
+            self.create_text(left+(i+.5)*step, top+8*step+self.margin/2, text="abcdefgh"[c], fill="#536b63", font=("Segoe UI", 9, "bold"))
             for j in range(8):
                 row, col = self.square(i, j)
                 x, y = left+j*step, top+i*step

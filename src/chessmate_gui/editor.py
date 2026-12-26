@@ -12,17 +12,18 @@ from .model import load_position
 class Editor(tk.Toplevel):
     def __init__(self, parent, position, apply):
         super().__init__(parent, bg=PAPER)
-        self.title("摆棋")
+        self.title("编辑局面  ·  ChessMateSolver")
         self.transient(parent)
         self.grab_set()
         self.publish = apply
         self.board = Board(self, size=420)
-        self.board.pack(side="left", fill="both", expand=True, padx=8)
+        self.board.pack(side="left", fill="both", expand=True, padx=8, pady=10)
         self.board.bind("<Button-1>", self.place)
         self.board.bind("<Button-3>", self.place)
-        tools = ttk.Frame(self, padding=10)
+        tools = ttk.Frame(self, padding=16)
         tools.pack(side="right", fill="y")
-        ttk.Label(tools, text="选择棋子后点击棋盘，右键删除").pack(anchor="w")
+        ttk.Label(tools, text="摆棋", font=("Microsoft YaHei UI", 14, "bold")).pack(anchor="w", pady=(0, 6))
+        ttk.Label(tools, text="选择棋子后左键放置，右键删除").pack(anchor="w")
         self.piece = tk.IntVar(value=CHAR_TO_PIECE["K"])
         for chars in ("KQRBNP", "kqrbnp"):
             row = ttk.Frame(tools)
@@ -31,7 +32,7 @@ class Editor(tk.Toplevel):
                 code = CHAR_TO_PIECE[char]
                 tk.Radiobutton(row, text=PIECE_TO_UNICODE[code], variable=self.piece,
                                value=code, indicatoron=False, font=("Segoe UI Symbol", 18),
-                               selectcolor="#e5bd55", width=2).pack(side="left")
+                               selectcolor="#ffcf7a", bg="#eef3f0", relief="flat", bd=1, cursor="hand2", width=2).pack(side="left")
         ttk.Button(tools, text="清空棋盘", command=self.clear).pack(fill="x", pady=6)
         self.side = tk.StringVar()
         row = ttk.Frame(tools)

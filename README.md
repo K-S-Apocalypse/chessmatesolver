@@ -38,9 +38,9 @@ python main.py solve --fen "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"
 2. 在「防守分支」里选 `Kh6`。白方下一手 `Qh1#` 即可将杀。
 3. 再点 `1. Kf6`，切回 `Kg8`。这次需要两步才能将杀，点「播放」看完整变化。
 
-![坐标输入与三步主线，选中 Kf6 后可切换黑方防守](docs/images/solver.png)
+![坐标输入与三步主线，选中 Kf6 后可切换黑方防守](docs/images/desktop.png)
 
-[查看改走 Kh6 后的将杀截图](docs/images/defense.png)
+[查看改走 Kh6 后的将杀截图](docs/images/variation.png)
 
 桌面自定义题和命令行 `solve` 现在都默认搜索三步并允许四种升变。以前的 CLI 默认设置可用 `--moves 1 --rules standard` 复现。对照第 1 题，`full` 能找到 `1. e8=R Kh5 2. Rh8#`，只升后的 `standard` 在两步内无解。
 

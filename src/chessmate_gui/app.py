@@ -1,6 +1,6 @@
 """Tk desktop client. All widget access stays on the event thread."""
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 
 from chessmate.difficulty import estimate_difficulty
 from chessmate.fen import to_fen
@@ -9,7 +9,8 @@ from chessmate.puzzles import catalog
 from chessmate.rules import FULL_RULES, STANDARD_RULES, SIMPLE_RULES
 from chessmate.search import SearchStopped
 from chessmate.validation import load_pieces
-from .board import Board, GREEN, INK, PAPER
+from .board import PAPER
+from .layout import build
 from .model import Jobs, branch, defenses, load_position, playback
 
 RULES = {"full · 完整升变": FULL_RULES, "standard · 只升后": STANDARD_RULES,
@@ -26,20 +27,13 @@ class App:
         root.configure(bg=PAPER)
         # Match pixel geometry to Tk's point-sized fonts on high-DPI displays.
         scale = min(root.winfo_fpixels("1i") / 96,
-                    root.winfo_screenwidth() / 1020, (root.winfo_screenheight() - 90) / 730)
+                    root.winfo_screenwidth() / 1080, (root.winfo_screenheight() - 90) / 770)
         scale = max(.8, scale)
         root.tk.call("tk", "scaling", scale * 96 / 72)
-        root.minsize(round(830 * scale), round(630 * scale))
-        root.geometry(f"{round(1000 * scale)}x{round(730 * scale)}")
+        root.minsize(round(922 * scale), round(690 * scale))
+        root.geometry(f"{round(1060 * scale)}x{round(770 * scale)}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.option_add("*Font", "{Microsoft YaHei UI} 10")
-        style = ttk.Style()
-        style.theme_use("clam")
-        style.configure(".", font=("Microsoft YaHei UI", 10), background=PAPER,
-                        foreground=INK)
-        style.configure("TButton", padding=(round(9 * scale), round(5 * scale)), width=0)
-        style.configure("Go.TButton", foreground="white", background=GREEN, padding=round(8 * scale))
-        style.map("Go.TButton", background=[("disabled", "#94a69e"), ("active", "#104633")])
         self.jobs = Jobs()
         self.scoring = False
         self.difficulty_enabled = tk.BooleanVar(root, value=False)
@@ -57,103 +51,9 @@ class App:
         except (OSError, ValueError):
             self.library = []
 
-        header = ttk.Frame(root, padding=(20, 14, 20, 6))
-        header.pack(fill="x")
-        ttk.Label(header, text="ChessMateSolver", font=("Segoe UI", 18, "bold"),
-                  foreground=GREEN).pack(side="left")
-        ttk.Button(header, text="新建摆棋", style="Go.TButton",
-                   command=lambda: self.edit(blank=True)).pack(side="right", padx=(8, 0))
-        titles = [f"{n:02}  {p.title} · {p.limit} 步内 · {'黑' if p.fen.split()[1]=='b' else '白'}先"
-                  for n, p in enumerate(self.library, 1)]
-        self.library_box = ttk.Combobox(header, state="readonly", values=titles, width=32)
-        if not self.library:
-            self.library_box.set("题库不可用，仍可自定义输入")
-            self.library_box.configure(state="disabled")
-        self.library_box.pack(side="right")
-        self.library_box.bind("<<ComboboxSelected>>", self.choose)
-        ttk.Label(header, text="示例题库").pack(side="right", padx=8)
-
-        bar = ttk.Frame(root, padding=(20, 4))
-        bar.pack(fill="x")
-        ttk.Label(bar, text="FEN 或坐标").pack(side="left", padx=(0, 10))
-        entry = ttk.Entry(bar, textvariable=self.fen, font=("Consolas", 11))
-        entry.pack(side="left", expand=True, fill="x", ipady=4)
-        entry.bind("<Return>", lambda e: self.load())
-
-        ttk.Button(bar, text="加载", command=self.load).pack(side="left", padx=(8, 0))
-
-        body = ttk.Frame(root, padding=(10, 10, 20, 14))
-        body.pack(fill="both", expand=True)
-        side = ttk.Frame(body, width=round(280 * scale))
-        side.pack(side="right", fill="y", padx=(14, 0))
-        side.pack_propagate(False)
-        left = ttk.Frame(body)
-        left.pack(side="left", fill="both", expand=True)
-        tools = ttk.Frame(left)
-        tools.pack(fill="x", padx=10)
-        self.turn = ttk.Label(tools, font=("Microsoft YaHei UI", 11, "bold"))
-        self.turn.pack(side="left")
-        ttk.Button(tools, text="编辑局面", command=self.edit).pack(side="right")
-        ttk.Button(tools, text="翻转", command=self.flip).pack(side="right")
-        ttk.Button(tools, text="复制当前 FEN", command=self.copy).pack(side="right", padx=6)
-        controls = ttk.Frame(left)
-        controls.pack(side="bottom", pady=5)
-        for label, action in [("起点", lambda: self.jump(0)), ("上一步", lambda: self.jump(self.index-1)),
-                              ("播放", self.toggle), ("下一步", lambda: self.jump(self.index+1)),
-                              ("终点", lambda: self.jump(len(self.frames)-1))]:
-            button = ttk.Button(controls, text=label, width=6, command=action)
-            button.pack(side="left", padx=2)
-            if label == "播放":
-                self.play_button = button
-        self.board = Board(left)
-        self.board.pack(fill="both", expand=True)
-
-        def choice(title, values, index):
-            row = ttk.Frame(side)
-            row.pack(fill="x", pady=4)
-            ttk.Label(row, text=title).pack(side="left")
-            box = ttk.Combobox(row, state="readonly", values=values, width=19)
-            box.current(index)
-            box.pack(side="right")
-            box.bind("<<ComboboxSelected>>", self.settings_changed)
-            return box
-
-        self.depth = choice("步数上限", (1, 2, 3), 2)
-        self.rules = choice("规则", tuple(RULES), 0)
-        self.limit = choice("限时（秒）", (1, 5, 10, 30, 60, 120, UNLIMITED), 3)
-        self.rating_toggle = ttk.Checkbutton(
-            side, text="评估难度", variable=self.difficulty_enabled, command=self.toggle_rating)
-        self.rating_toggle.pack(anchor="w")
-        actions = ttk.Frame(side)
-        actions.pack(fill="x", pady=10)
-        self.go = ttk.Button(actions, text="开始求解", style="Go.TButton", command=self.solve)
-        self.go.pack(side="left", fill="x", expand=True)
-        self.stop = ttk.Button(actions, text="停止", width=8, command=self.cancel)
-        self.stop.pack(side="right", padx=(6, 0))
-        self.message = ttk.Label(side, foreground=GREEN, wraplength=round(275 * scale), justify="left",
-                                 font=("Microsoft YaHei UI", 11, "bold"))
-        self.message.pack(fill="x", pady=6)
-        self.scope = ttk.Label(side, foreground=INK, wraplength=round(275 * scale))
-        self.scope.pack(fill="x")
-        self.stats = ttk.Label(side, foreground="#526a64", wraplength=round(275 * scale))
-        self.stats.pack(fill="x")
-        rating_row = ttk.Frame(side)
-        rating_row.pack(fill="x", pady=(5, 0))
-        self.rating_label = ttk.Label(rating_row, foreground=GREEN)
-        self.rating_details = ttk.Button(rating_row, text="评分依据", command=self.show_rating)
-        ttk.Separator(side).pack(fill="x", pady=8)
-        ttk.Label(side, text="主线   /   点击棋谱跳转").pack(anchor="w")
-        self.reply = ttk.Combobox(side, state="disabled")
-        self.reply.pack(side="bottom", fill="x")
-        self.reply.bind("<<ComboboxSelected>>", self.vary)
-        ttk.Label(side, text="防守分支").pack(side="bottom", anchor="w")
-        self.line = tk.Listbox(side, font=("Consolas", 12), highlightthickness=0,
-                               relief="flat", selectbackground=GREEN, exportselection=False,
-                               activestyle="none", fg=INK)
-        self.line.pack(expand=True, fill="both", pady=8)
-        self.line.bind("<<ListboxSelect>>", self.select)
+        build(self, root, scale, RULES, UNLIMITED)
         self.clear_position()
-        self.message.configure(text="新建摆棋、粘贴 FEN，或按白棋 | 黑棋 | 走子方输入坐标。\n例如 Ke5 Qd1 | Kh7 | w")
+        self.message.configure(text="粘贴 FEN，或输入白棋 | 黑棋 | 先手\n例如  Ke5 Qd1 | Kh7 | w")
         self.fen_trace = self.fen.trace_add("write", self.dirty)
         self.poll_id = root.after(60, self.poll)
 
@@ -182,7 +82,7 @@ class App:
             self.rules.set(rules)
             self.limit.set(limit)
             self.saved_custom_settings = None
-            self.library_box.set("")
+            self.library_box.set("选择示例题目")
 
     def dirty(self, *args):
         if not self.loading_example:
@@ -193,20 +93,23 @@ class App:
     def clear_position(self):
         self.cancel()
         self.pause()
+        self.scope.pack_forget()
+        self.stats.pack_forget()
         self.scope.configure(text="")
         self.stats.configure(text="")
         self.rating_source = None
         self.set_rating(None)
         self.line.delete(0, "end")
+        self.empty_line.place(in_=self.line, relx=.5, rely=.5, anchor="center")
         self.frames = []
         self.index = 0
         self.root_mate_in = None
         self.prefix = None
         self.options = {}
-        self.reply.set("")
+        self.reply.set("走到对手回合时可选择")
         self.reply.configure(state="disabled")
         self.board.show([[0]*8 for _ in range(8)])
-        self.turn.configure(text="未加载")
+        self.turn.configure(text="等待输入")
 
     def load(self):
         self.clear_position()
@@ -235,6 +138,7 @@ class App:
                             text="停止评分" if self.scoring else "停止")
 
     def toggle_rating(self):
+        self.rating_toggle.configure(text="评估难度   开" if self.difficulty_enabled.get() else "评估难度   关")
         if not self.difficulty_enabled.get():
             if self.scoring:
                 self.cancel()
@@ -252,13 +156,13 @@ class App:
             self.rating_label.pack_forget()
             self.rating_label.configure(text=note)
             if note:
-                self.rating_label.pack(side="left")
+                self.rating_label.pack(side="left", pady=(4, 0))
             return
         title = "整题难度" if rating.complete else "整题初估"
-        detail = f"Lichess ≈ {rating.lichess_rating}" if rating.lichess_rating is not None else note
+        detail = f"Lichess 估计 {rating.lichess_rating}" if rating.lichess_rating is not None else note
         self.rating_label.configure(text=f"{title}  {rating.score}/100  ·  {rating.level}\n"
                                          f"{rating.star_text}  {detail}")
-        self.rating_label.pack(side="left")
+        self.rating_label.pack(side="left", pady=(4, 0))
         self.rating_details.pack(side="right")
 
     def show_rating(self):
@@ -296,6 +200,7 @@ class App:
         rules = self.rules.get().split()[0]
         limit = self.limit.get()
         budget = UNLIMITED if limit == UNLIMITED else f"{limit} 秒"
+        self.scope.pack(anchor="w")
         self.scope.configure(text=f"{target}上限 {depth} 步 · {rules} · {budget}")
 
     def start_search(self, position, depth, defense=None):
@@ -360,6 +265,7 @@ class App:
         if self.scoring:
             self.finish_rating(future)
             return
+        self.stats.pack(anchor="w")
         prefix, self.prefix = self.prefix, None
         self.busy(False)
         self.update_replies()
@@ -399,10 +305,11 @@ class App:
                 self.set_rating(None, "暂无法评分")
 
     def display(self, frames):
+        self.empty_line.place_forget()
         self.frames = frames
         self.line.delete(0, "end")
         for frame in frames:
-            self.line.insert("end", "  " + frame.label)
+            self.line.insert("end", "   " + frame.label)
         self.jump(0)
 
     def select(self, event):
