@@ -21,6 +21,7 @@
     2  文件读取问题（找不到文件、文件里没有可用 FEN）
     3  请求了当前无法完成的求解（例如 solve --moves 4，或 --moves 不是正整数）
     4  至少一个局面搜索超时且所有输入均可解析
+    130  用户按 Ctrl+C 中断求解
 """
 
 from __future__ import annotations
@@ -229,7 +230,7 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
     给出一个只搜了浅层的结果。作业要求「不得编造测试结果」，这条同样适用于程序
     自己的输出：能力边界必须在输出里可见。
     """
-    if not math.isfinite(args.limit) or args.limit <= 0:
+    if args.limit is not None and (not math.isfinite(args.limit) or args.limit <= 0):
         print("--limit 必须是有限正数", file=sys.stderr)
         return EXIT_UNSUPPORTED
     if args.moves < 1:
@@ -253,13 +254,20 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
             print(f"# 第 {lineno} 行", file=stream)
         position = parse_or_report(fen, stream, for_solve=True)
         if position is None:
+            print(f"未搜索   : 上限 {args.moves} 步（规则集 {args.rules}）", file=stream)
             failures += 1
             continue
         try:
             solve_one(position, fen, rules, args, stream)
         except SearchStopped as exc:
+            if exc.reason == "cancelled":
+                print("搜索已取消，目标深度结论未知。", file=stream)
+                return 130
             print(f"搜索超时，已完成 {exc.completed} 步搜索，目标深度结论未知。", file=stream)
             timed_out = True
+        except KeyboardInterrupt:
+            print("搜索已取消，目标深度结论未知。", file=stream)
+            return 130
 
     if len(targets) > 1:
         print("-" * 40, file=stream)
@@ -272,13 +280,17 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream
     """输出单个局面的求解过程与结论。"""
     current = position_status(position, rules)
     who = "白方" if position.side == WHITE else "黑方"
-    other = "黑方" if who == "白方" else "白方"
+    other = "黑方" if position.side == WHITE else "白方"
 
     print(f"输入 FEN : {fen}", file=stream)
     print(f"局面状态 : {_STATUS_TEXT[current]}", file=stream)
     print(f"求解目标 : {who}在 {args.moves} 步以内将杀（规则集 {args.rules}）", file=stream)
     if args.board:
         print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
+    if current in (Status.CHECKMATE, Status.STALEMATE):
+        ending = f"{who}已被将杀" if current == Status.CHECKMATE else "逼和"
+        print(f"结论     : 起始局面已经终局（{ending}），无需搜索。", file=stream)
+        return
 
     started = time.perf_counter()
     result = solve_mate(position, args.moves, rules, time_limit=args.limit)
@@ -368,7 +380,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_rules_argument(solve, default="full")
     solve.add_argument("--moves", type=int, default=MAX_SOLVABLE_MOVES,
                        help="将杀步数上限 1..3，默认 %(default)s")
-    solve.add_argument("--limit", type=float, default=30, help="每题秒数上限，默认 30")
+    budget = solve.add_mutually_exclusive_group()
+    budget.add_argument("--limit", type=float, default=30, help="每题秒数上限，默认 30")
+    budget.add_argument("--no-limit", dest="limit", action="store_const", const=None,
+                        help="不限时，仍按步数上限搜索。按 Ctrl+C 取消")
     solve.add_argument("--board", action="store_true", help="渲染原始局面与将杀后的局面")
     solve.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")
     solve.add_argument("--time", action="store_true",

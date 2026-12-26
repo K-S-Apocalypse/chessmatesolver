@@ -11,7 +11,7 @@ import chess
 import chess.engine
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from chessmate import (FULL_RULES, SIMPLE_RULES, STANDARD_RULES, generate_legal_moves,
+from chessmate import (FULL_RULES, SIMPLE_RULES, STANDARD_RULES, SearchStopped, generate_legal_moves,
                        is_in_check, parse_fen, solve_mate, to_fen, to_san)
 from chessmate_gui.model import puzzles
 
@@ -68,18 +68,67 @@ def check_line(board, position, result, fen):
     assert board.is_checkmate(), fen
 
 
-def verify_puzzles(engine=None):
+def shortest(board, limit):
+    return next((d for d in range(1, limit + 1)
+                 if forced(board, board.turn, 2 * d - 1)), None)
+
+
+def check_defenses(number, board, line, rows, prefix=()):
+    """Follow one optimal attack at each node and check every legal defense."""
+    if len(line) == 1:  # check_line already verified the final mate.
+        return
+    attack = board.parse_uci(line[0].to_uci())
+    path = prefix + (board.san(attack),)
+    board.push(attack)
+    fen = board.fen(en_passant="fen")
+    limit = len(line) // 2
+    ours = {m.to_uci() for m in generate_legal_moves(parse_fen(fen), FULL_RULES)}
+    replies = {m.uci(): m for m in board.legal_moves}
+    selected = line[1].to_uci()
+    assert ours == replies.keys() and selected in ours, (number, fen, "full", limit,
+                                                         ours ^ replies.keys(), selected)
+    for uci, move in sorted(replies.items()):
+        defense = board.san(move)
+        child = board.copy(stack=False)
+        child.push(move)
+        child_fen = child.fen(en_passant="fen")
+        expected = shortest(child, limit)
+        pos = parse_fen(child_fen)
+        result = solve_mate(pos, limit, FULL_RULES, time_limit=30)
+        row = {
+            "id": number, "path": " ".join(path), "defense": defense,
+            "selected": uci == selected, "strongest": expected == limit,
+            "limit": limit, "full": result.mate_in, "python_chess": expected,
+            "fen": child_fen,
+        }
+        assert expected and result.mate_in == expected, row
+        assert not row["selected"] or row["strongest"], row
+        check_line(child.copy(), pos, result, child_fen)
+        rows.append(row)
+        # Preserve the actual printed continuation even when a fresh search
+        # chooses another equally short win.
+        continuation = line[2:] if row["selected"] else result.moves
+        check_defenses(number, child, continuation, rows, path + (defense,))
+
+
+def verify_puzzles(engine=None, defense_rows=None):
+    if defense_rows is None:
+        defense_rows = []
     for number, (limit, fen) in enumerate(puzzles(), 1):
         board = chess.Board(fen)
         assert board.is_valid(), fen
-        expected = next((d for d in range(1, limit + 1)
-                         if forced(board, board.turn, 2 * d - 1)), None)
+        expected = shortest(board, limit)
         pos = parse_fen(fen)
         simple = solve_mate(pos, limit, SIMPLE_RULES, time_limit=30)
         standard = solve_mate(pos, limit, STANDARD_RULES, time_limit=30)
         result = solve_mate(pos, limit, FULL_RULES, time_limit=30)
         score, comparison = engine_check(engine, board, limit, result.mate_in)
-        check_line(board, pos, result, fen)
+        try:
+            check_line(board.copy(), pos, result, fen)
+            if result.solved:
+                check_defenses(number, board, result.moves, defense_rows)
+        except (AssertionError, ValueError, SearchStopped) as exc:
+            raise AssertionError((number, fen, "full", limit, result, exc)) from exc
         yield {
             "id": number, "limit": limit, "fen": fen,
             "simple": simple.mate_in or "none", "standard": standard.mate_in or "none",
@@ -117,6 +166,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stockfish", metavar="PATH", help="optional UCI executable")
     parser.add_argument("--csv", type=Path, help="write per-puzzle results")
+    parser.add_argument("--defenses-csv", type=Path, help="write per-defense results")
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("Run without -O to enable assertions")
@@ -127,14 +177,18 @@ def main():
         if engine:
             engine.configure({"Threads": 1, "Hash": 16})
             print(engine.id["name"], "nodes per position:", ENGINE_NODES)
-        rows = list(verify_puzzles(engine))
+        defenses = []
+        rows = list(verify_puzzles(engine, defenses))
     if not rows:
         raise RuntimeError("No puzzles found")
-    if args.csv:
-        with args.csv.open("w", encoding="utf-8", newline="") as file:
-            writer = csv.DictWriter(file, fieldnames=rows[0], lineterminator="\n")
+    print("Defense branches checked:", len(defenses))
+    for path, data in [(args.csv, rows), (args.defenses_csv, defenses)]:
+        if not path or not data:
+            continue
+        with path.open("w", encoding="utf-8", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=data[0], lineterminator="\n")
             writer.writeheader()
-            writer.writerows(rows)
+            writer.writerows(data)
     failures = [r for r in rows if r["full"] != r["python_chess"]
                 or r["engine_check"] == "mismatch"]
     matches = sum(r["full"] == r["python_chess"] for r in rows)

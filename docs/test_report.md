@@ -2,20 +2,21 @@
 
 ## 结果摘要
 
-第一阶段在 Windows、Python 3.13.15 上复跑单元测试和离线样例。外部核验沿用此前的 python-chess 1.999（`chess` 模块 1.11.2）和 Stockfish 18 记录，桌面题库内容与顺序保持不变。
+第二阶段在 Windows、Python 3.13.15 上复跑单元测试和离线样例。用 python-chess 1.999（`chess` 模块 1.11.2）和 Stockfish 18 重新核验，逐题结果与上次一致，另增加了逐层防守记录。
 
 | 检查 | 结果 | 检验内容 |
 | --- | --- | --- |
-| 启用 Tkinter 和开发依赖 | 504 项通过，0 跳过 | 核心、CLI、后台任务、桌面窗口和核验脚本的分类逻辑 |
-| 临时目录，禁用第三方包 | 501 项通过，3 项跳过 | 仅跳过依赖 python-chess 的报告分类测试，窗口测试仍启用 |
+| 启用 Tkinter 和开发依赖 | 512 项通过，0 跳过 | 核心、CLI、后台任务、桌面窗口和核验脚本 |
+| 临时目录，禁用第三方包 | 507 项通过，5 项跳过 | 仅跳过依赖 python-chess 的分类和防守核验测试，窗口测试仍启用 |
 | 离线输出复跑 | 25/25 吻合 | 两份命令样例中的非计时输出，忽略换行格式和末尾空白 |
 | python-chess 随机对局 | 1,000 个局面通过 | 合法着法集合、将军状态、抽中着法的 SAN 和走前走后 FEN |
-| python-chess 独立枚举 | 20/20 一致 | 7 道一步杀，5 道两步杀，3 道三步杀，5 道限深无解 |
+| python-chess 独立枚举 | 20/20 一致 | 7 道一步杀，5 道两步杀，3 道三步杀，4 道限深无解，1 道起始逼和 |
+| 防守分支复核 | 28/28 一致 | 8 道多步杀，每层选定进攻着法后，检查全部合法防守及剩余最短步数 |
 | Stockfish 18 | 15 题可比较，15 题一致，5 题未判定 | 最短杀步数，允许不同的等长主线 |
 
 ## 复现方法
 
-在项目根目录使用 PowerShell 执行。若没有桌面环境，省略设置 `CHESSMATE_TK_TEST` 的一行，五个窗口测试将跳过。
+在项目根目录使用 PowerShell 执行。若没有桌面环境，省略设置 `CHESSMATE_TK_TEST` 的一行，七个窗口测试将跳过。
 
 ```powershell
 python -m pip install -r requirements-dev.txt
@@ -29,10 +30,10 @@ python benchmarks/verify.py
 本次使用的命令如下。其他环境请将 `--stockfish` 后面的路径改为实际路径。
 
 ```powershell
-python benchmarks/verify.py --stockfish .venv/stockfish-18/stockfish/stockfish-windows-x86-64-sse41-popcnt.exe --csv verification-local.csv
+python benchmarks/verify.py --stockfish .venv/stockfish-18/stockfish/stockfish-windows-x86-64-sse41-popcnt.exe --csv verification-local.csv --defenses-csv defenses-local.csv
 ```
 
-原始结果见 [verification.csv](../benchmarks/verification.csv)。`none` 表示本题步数内无解。
+原始结果见 [verification.csv](../benchmarks/verification.csv)。`none` 表示底层搜索未返回杀步，包含第 8 题的起始逼和。
 `engine_check` 分为一致、分歧、未判定、未启用四种状态。发现可比较的分歧或独立枚举结果不同，脚本返回非零退出码。
 若随机对局、主线合法性等检查失败或求解超时，脚本中止，不能把中断当成无解。
 
@@ -44,6 +45,14 @@ python benchmarks/verify.py --stockfish .venv/stockfish-18/stockfish/stockfish-w
 4. Stockfish 使用单线程、16 MiB 哈希表、每题 50,000 节点预算，按走子方视角读分。仅接受没有上下界标志且在题目范围内的正向杀步。第 7、16、17 题评分缺失或带界，第 8 题开局已逼和，未启动分析，第 9 题为兵值评分。这 5 题均由独立枚举核验，未计入引擎一致率。不同引擎版本和预算可能改变可判定数量。
 
 三档预设在第 1、10、11 题给出不同答案，细节见[规则实验](rules_scope.md)。样本以教学构造题为主，三步题只有三道且有一对镜像，结果不能外推至所有棋局。
+
+### 防守分支与终局回归
+
+[分支明细](../benchmarks/defenses.csv)每行记录一个合法防守。`path` 为防守前的棋谱，`fen` 是走完该防守的局面，`limit` 是剩余步数上限。`full` 和 `python_chess` 分别给出本程序和独立枚举所得的最短步数。每层只跟随一条最优进攻，但在每个防守节点都比对双方生成的完整应着集合。主线所选应着（`selected`）必须属于能拖到最久的应着（`strongest`），允许并列。
+
+第 20 题在 `1. Kf6` 后有三种应对。`Kg8` 和 `Kh8` 都还需要白走两步，`Kh6` 只需一步 `Qh1#`。窗口测试先取消切换并检查原棋谱，再切换到 `Kh6` 和 `Kg8`，确认分别显示 3 和 5 个半着。核验脚本测试将主线防守故意换成 `Kh6`，确认能识别较弱的防守。
+
+**已修复的样例**　对第 8 题 `7k/5Q2/6K1/8/8/8/8/8 b - - 0 1`，规则 `full`，上限 1 步，旧 CLI 已识别逼和，仍输出「黑方在 1 步以内无法将杀」。现在直接输出「起始局面已经终局（逼和），无需搜索」。[命令行测试](../tests/test_cli.py)还验证已经被将杀的局面也不会启动搜索。
 
 ## 搜索性能
 

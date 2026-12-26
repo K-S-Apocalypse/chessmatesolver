@@ -13,6 +13,7 @@ RULES = {"full · 完整升变": FULL_RULES, "standard · 只升后": STANDARD_R
          "simple · 简化": SIMPLE_RULES}
 STATES = {Status.ONGOING: "走子", Status.CHECK: "被将军",
           Status.CHECKMATE: "被将杀", Status.STALEMATE: "逼和"}
+UNLIMITED = "不限时"
 
 
 class App:
@@ -103,7 +104,7 @@ class App:
 
         self.depth = choice("步数上限", (1, 2, 3), 2)
         self.rules = choice("规则", tuple(RULES), 0)
-        self.limit = choice("限时（秒）", (1, 5, 10, 30, 60, 120), 3)
+        self.limit = choice("限时（秒）", (1, 5, 10, 30, 60, 120, UNLIMITED), 3)
         actions = ttk.Frame(side)
         actions.pack(fill="x", pady=10)
         self.go = ttk.Button(actions, text="开始求解", style="Go.TButton", command=self.solve)
@@ -113,6 +114,8 @@ class App:
         self.message = ttk.Label(side, foreground=GREEN, wraplength=270, justify="left",
                                  font=("Microsoft YaHei UI", 11, "bold"))
         self.message.pack(fill="x", pady=6)
+        self.scope = ttk.Label(side, foreground=INK, wraplength=270)
+        self.scope.pack(fill="x")
         self.stats = ttk.Label(side, foreground="#526a64")
         self.stats.pack(fill="x")
         ttk.Separator(side).pack(fill="x", pady=12)
@@ -167,6 +170,7 @@ class App:
     def clear_position(self):
         self.cancel()
         self.pause()
+        self.scope.configure(text="")
         self.stats.configure(text="")
         self.line.delete(0, "end")
         self.frames = []
@@ -181,6 +185,7 @@ class App:
 
     def load(self):
         self.clear_position()
+        self.show_scope(int(self.depth.get()))
         try:
             pos = load_position(self.fen.get())
         except ValueError as exc:
@@ -190,7 +195,7 @@ class App:
         self.display(playback(pos, (), self.active_rules))
         state = self.frames[0].state
         if state in (Status.STALEMATE, Status.CHECKMATE):
-            self.message.configure(text="终局 · " + STATES[state])
+            self.message.configure(text="起始局面已终局 · " + STATES[state])
             return False
         self.message.configure(text="已就绪")
         return True
@@ -199,12 +204,25 @@ class App:
         self.go.configure(state="disabled" if value else "normal")
         self.stop.configure(state="normal" if value else "disabled")
 
+    def show_scope(self, depth, defense=None):
+        target = f"{defense} 后" if defense else "整题"
+        rules = self.rules.get().split()[0]
+        limit = self.limit.get()
+        budget = UNLIMITED if limit == UNLIMITED else f"{limit} 秒"
+        self.scope.configure(text=f"{target}上限 {depth} 步 · {rules} · {budget}")
+
+    def start_search(self, position, depth, defense=None):
+        self.busy(True)
+        self.show_scope(depth, defense)
+        self.stats.configure(text="")
+        self.message.configure(text="正在计算防守分支…" if defense else "正在搜索…")
+        seconds = None if self.limit.get() == UNLIMITED else int(self.limit.get())
+        self.jobs.start(position, depth, self.active_rules, seconds)
+        self.update_replies()
+
     def solve(self):
         if self.load():
-            self.busy(True)
-            self.message.configure(text="正在搜索…")
-            self.jobs.start(self.frames[0].position, int(self.depth.get()),
-                            self.active_rules, int(self.limit.get()))
+            self.start_search(self.frames[0].position, int(self.depth.get()))
 
     def vary(self, event=None):
         move = self.options[self.reply.get()]
@@ -214,11 +232,7 @@ class App:
         self.pause()
         self.prefix, depth = branch(self.frames, self.index, move, self.active_rules,
                                     self.root_mate_in)
-        self.busy(True)
-        self.message.configure(text="正在计算防守分支…")
-        self.stats.configure(text="")
-        self.jobs.start(self.prefix[-1].position, depth, self.active_rules, int(self.limit.get()))
-        self.update_replies()
+        self.start_search(self.prefix[-1].position, depth, self.reply.get())
 
     def update_replies(self):
         self.options = defenses(self.frames, self.index, self.active_rules)
@@ -233,10 +247,11 @@ class App:
     def cancel(self):
         if self.jobs.future is not None:
             self.jobs.discard()
+            note = "\n保留原棋谱" if self.prefix else ""
             self.prefix = None
             if self.frames:
                 self.update_replies()
-            self.message.configure(text="搜索已取消")
+            self.message.configure(text="搜索已取消 · 目标深度结论未知" + note)
         self.busy(False)
 
     def poll(self):
@@ -251,7 +266,9 @@ class App:
         try:
             result, frames, seconds = future.result()
         except SearchStopped as exc:
-            self.message.configure(text=f"已超时 · 完成 {exc.completed} 步搜索\n目标深度结论未知")
+            reason = "已取消" if exc.reason == "cancelled" else "已超时"
+            note = "，保留原棋谱" if prefix else ""
+            self.message.configure(text=f"{reason} · 完成 {exc.completed} 步搜索\n目标深度结论未知{note}")
             self.stats.configure(text=f"{exc.nodes:,} 个节点")
         except Exception as exc:
             self.message.configure(text=f"搜索失败\n{str(exc)[:90]}")

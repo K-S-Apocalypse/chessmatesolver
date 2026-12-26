@@ -3,11 +3,14 @@ import gc
 import os
 import time
 import unittest
+from unittest.mock import patch
 
 from chessmate.fen import START_FEN, to_fen
 from chessmate.legal import generate_legal_moves, Status
 from chessmate.rules import FULL_RULES
+from chessmate.search import SearchStopped, solve_mate
 from chessmate_gui.model import Jobs, branch, defenses, load_position, playback, puzzles
+from tests import fixtures
 from tests.test_cli import run
 
 BRANCH_FEN = "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"
@@ -98,6 +101,14 @@ class TestWindow(unittest.TestCase):
         app.solve()
         self.wait_for_result(app)
         self.assertEqual(len(app.frames), 6)
+        self.assertEqual(app.scope.cget("text"), "整题上限 3 步 · full · 30 秒")
+        app.jump(1)
+        app.reply.set("Kh6")
+        app.vary()
+        app.cancel()
+        self.assertIn("保留原棋谱", app.message.cget("text"))
+        self.assertEqual(len(app.frames), 6)
+        self.assertEqual(app.reply.get(), "Kg8")
         for defense, length in [("Kh6", 4), ("Kg8", 6)]:
             app.jump(1)
             app.reply.set(defense)
@@ -106,6 +117,45 @@ class TestWindow(unittest.TestCase):
             self.assertEqual(len(app.frames), length, app.message.cget("text"))
             self.assertEqual(app.frames[-1].state, Status.CHECKMATE)
             self.assertEqual(app.index, 2)
+            self.assertIn(f"{defense} 后上限 2 步", app.scope.cget("text"))
+            if defense == "Kh6":
+                self.assertIn("Qh1#", app.frames[-1].label)
+
+    def test_timeout_retry_and_cancel_without_deadline(self):
+        app = self.app
+        app.fen.set(BRANCH_FEN)
+        with patch("chessmate_gui.model.solve_mate", side_effect=SearchStopped("timeout", 1, 123)):
+            app.solve()
+            self.wait_for_result(app)
+        self.assertIn("已超时 · 完成 1 步搜索", app.message.cget("text"))
+        self.assertIn("结论未知", app.message.cget("text"))
+        self.assertNotIn("无强制将杀", app.message.cget("text"))
+        self.assertIn("123 个节点", app.stats.cget("text"))
+        app.limit.set("不限时")
+        with patch("chessmate_gui.model.solve_mate", wraps=solve_mate) as search:
+            app.solve()
+            self.wait_for_result(app)
+            self.assertIsNone(search.call_args.kwargs["time_limit"])
+        self.assertIn("不限时", app.scope.cget("text"))
+        self.assertEqual(app.root_mate_in, 3)
+        app.solve()
+        app.cancel()
+        app.root.update()
+        self.assertIn("已取消", app.message.cget("text"))
+        self.assertIn("结论未知", app.message.cget("text"))
+        self.assertIsNone(app.root_mate_in)
+        self.assertIsNone(app.jobs.future)
+        self.assertFalse(app.stats.cget("text"))
+
+    def test_terminal_input(self):
+        app = self.app
+        for fen, status in [(fixtures.MATED_POSITION, "被将杀"),
+                            (fixtures.STALEMATE_POSITION, "逼和")]:
+            app.fen.set(fen)
+            app.solve()
+            self.assertEqual(app.message.cget("text"), f"起始局面已终局 · {status}")
+            self.assertIn("3 步 · full", app.scope.cget("text"))
+            self.assertIsNone(app.jobs.future)
 
     def test_editor_after_one_move_example_matches_fen_and_cli(self):
         from chessmate.constants import CHAR_TO_PIECE
@@ -166,6 +216,7 @@ class TestWindow(unittest.TestCase):
         app.solve()
         self.wait_for_result(app)
         self.assertIn("2 步内无强制将杀", app.message.cget("text"))
+        self.assertEqual(app.scope.cget("text"), "整题上限 2 步 · standard · 5 秒")
 
     def test_invalid_input_clears_old_result_immediately(self):
         app = self.app
@@ -180,9 +231,11 @@ class TestWindow(unittest.TestCase):
         self.assertFalse(app.options)
         self.assertEqual(app.line.size(), 0)
         self.assertFalse(app.stats.cget("text"))
+        self.assertFalse(app.scope.cget("text"))
         self.assertIsNone(app.root_mate_in)
         app.solve()
         self.assertIn("相邻", app.message.cget("text"))
+        self.assertIn("3 步 · full", app.scope.cget("text"))
         self.assertIsNone(app.jobs.future)
         self.assertFalse(any(any(row) for row in app.board.cells))
 

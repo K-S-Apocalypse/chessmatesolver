@@ -1,0 +1,29 @@
+id,path,defense,selected,strongest,limit,full,python_chess,fen
+1,e8=R,Kh5,True,True,1,1,1,4R3/8/8/K6k/8/8/6Q1/8 w - - 1 2
+12,Rb7,Kg8,True,True,1,1,1,6k1/1R6/8/8/8/8/8/R5K1 w - - 2 2
+13,Qg5,f3,False,True,1,1,1,8/7k/5K2/6Q1/8/5p2/8/8 w - - 0 2
+13,Qg5,Kh8,True,True,1,1,1,7k/8/5K2/6Q1/5p2/8/8/8 w - - 2 2
+14,Qe6+,Ka1,False,True,1,1,1,8/8/4Q3/7p/8/8/2K5/k7 w - - 2 2
+14,Qe6+,Ka3,True,True,1,1,1,8/8/4Q3/7p/8/k7/2K5/8 w - - 2 2
+15,Kg6,Na1,False,True,1,1,1,7K/8/6k1/4r1P1/8/8/8/N7 b - - 2 2
+15,Kg6,Na3,False,True,1,1,1,7K/8/6k1/4r1P1/8/N7/8/8 b - - 2 2
+15,Kg6,Nb4,False,True,1,1,1,7K/8/6k1/4r1P1/1N6/8/8/8 b - - 2 2
+15,Kg6,Nd4,False,True,1,1,1,7K/8/6k1/4r1P1/3N4/8/8/8 b - - 2 2
+15,Kg6,Ne1,False,True,1,1,1,7K/8/6k1/4r1P1/8/8/8/4N3 b - - 2 2
+15,Kg6,Ne3,False,True,1,1,1,7K/8/6k1/4r1P1/8/4N3/8/8 b - - 2 2
+15,Kg6,Kg8,True,True,1,1,1,6K1/8/6k1/4r1P1/8/8/2N5/8 b - - 2 2
+18,Kf6,Kg8,True,True,2,2,2,6k1/8/5K2/8/8/8/8/Q7 w - - 2 2
+18,Kf6 Kg8 Qa7,Kf8,True,True,1,1,1,5k2/Q7/5K2/8/8/8/8/8 w - - 4 3
+18,Kf6 Kg8 Qa7,Kh8,False,True,1,1,1,7k/Q7/5K2/8/8/8/8/8 w - - 4 3
+18,Kf6,Kh7,False,True,2,2,2,8/7k/5K2/8/8/8/8/Q7 w - - 2 2
+18,Kf6 Kh7 Qa8,Kh6,True,True,1,1,1,Q7/8/5K1k/8/8/8/8/8 w - - 4 3
+19,Qa2,Kg1,True,True,2,2,2,8/8/8/8/4k3/8/q7/6K1 b - - 2 2
+19,Qa2 Kg1 Kf3,Kf1,True,True,1,1,1,8/8/8/8/8/5k2/q7/5K2 b - - 4 3
+19,Qa2 Kg1 Kf3,Kh1,False,True,1,1,1,8/8/8/8/8/5k2/q7/7K b - - 4 3
+20,Kf6,Kg8,True,True,2,2,2,6k1/8/5K2/8/8/8/8/3Q4 w - - 2 2
+20,Kf6 Kg8 Qg4+,Kf8,True,True,1,1,1,5k2/8/5K2/8/6Q1/8/8/8 w - - 4 3
+20,Kf6 Kg8 Qg4+,Kh7,False,True,1,1,1,8/7k/5K2/8/6Q1/8/8/8 w - - 4 3
+20,Kf6 Kg8 Qg4+,Kh8,False,True,1,1,1,7k/8/5K2/8/6Q1/8/8/8 w - - 4 3
+20,Kf6,Kh6,False,False,2,1,1,8/8/5K1k/8/8/8/8/3Q4 w - - 2 2
+20,Kf6,Kh8,False,True,2,2,2,7k/8/5K2/8/8/8/8/3Q4 w - - 2 2
+20,Kf6 Kh8 Kf7,Kh7,True,True,1,1,1,8/5K1k/8/8/8/8/8/3Q4 w - - 4 3

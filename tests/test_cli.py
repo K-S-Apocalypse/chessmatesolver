@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import main as cli
 from tests import fixtures
@@ -283,6 +284,42 @@ class TestLegalSwitch(unittest.TestCase):
 
 
 class TestSolve(unittest.TestCase):
+    def test_time_budget(self):
+        args = ["solve", "--fen", fixtures.BACK_RANK_MATE1]
+        for flags, seconds in [([], 30), (["--limit", "5"], 5), (["--no-limit"], None)]:
+            with self.subTest(flags=flags), patch("main.solve_mate", wraps=cli.solve_mate) as search:
+                code, output = run(args + flags)
+                self.assertEqual(code, 0)
+                self.assertEqual(search.call_args.kwargs["time_limit"], seconds)
+                self.assertIn("Ra8#", output)
+        self.assertEqual(run_expect_exit(args + ["--limit", "5", "--no-limit"]), 2)
+
+    def test_terminal_position_skips_search(self):
+        for fen, ending in [(fixtures.MATED_POSITION, "黑方已被将杀"),
+                            (fixtures.STALEMATE_POSITION, "逼和")]:
+            with self.subTest(fen=fen), patch("main.solve_mate") as search:
+                code, output = run(["solve", "--fen", fen, "--limit", "1e-10"])
+                self.assertEqual(code, 0)
+                search.assert_not_called()
+                self.assertIn("3 步以内将杀（规则集 full）", output)
+                self.assertIn(f"已经终局（{ending}），无需搜索", output)
+                self.assertNotIn("无法将杀", output)
+
+    def test_interrupt_stops_batch_without_reporting_no_mate(self):
+        for error in [KeyboardInterrupt(), cli.SearchStopped("cancelled", 1, 30)]:
+            with self.subTest(error=error), patch("main.solve_mate", side_effect=error) as search:
+                code, output = run(["solve", "--file", str(EXAMPLES_FILE), "--no-limit"])
+                self.assertEqual(code, 130)
+                search.assert_called_once()
+                self.assertIn("已取消，目标深度结论未知", output)
+                self.assertNotIn("无法将杀", output)
+
+    def test_invalid_position_shows_requested_scope(self):
+        code, output = run(["solve", "--fen", "bad", "--moves", "2", "--rules", "simple"])
+        self.assertEqual(code, 1)
+        self.assertIn("未搜索   : 上限 2 步（规则集 simple）", output)
+        self.assertNotIn("无法将杀", output)
+
     def test_defaults_to_the_start_position_and_finds_nothing(self):
         code, out = run(["solve"])
         self.assertEqual(code, 0)
