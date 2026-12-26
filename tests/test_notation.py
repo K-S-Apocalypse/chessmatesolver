@@ -212,7 +212,7 @@ class TestCheckSuffixes(unittest.TestCase):
 class TestCastling(unittest.TestCase):
     """易位写 O-O / O-O-O，不写字母也不写落点。
 
-    易位的**着法生成**尚未实现（见 README 局限），所以这里手工构造 Move。
+    这里手工构造 Move，以便单独检查 SAN 易位记谱。
     构造方式与 movegen 将来的输出一致：王的移动 + castling 位掩码。
     """
 

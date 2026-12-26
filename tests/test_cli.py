@@ -1,7 +1,6 @@
 """命令行入口的测试。
 
-CLI 是本项目对外唯一的可演示界面，评阅者会照着 README 敲这些命令，因此它的
-退出码与关键输出都属于「验收标准」的一部分，值得单独测。
+验证 CLI 的退出码、命令参数与关键输出。
 
 测试方式是直接调用 main(argv) 并用 StringIO 截获输出，不启动子进程：既快，又能
 精确断言退出码。force_utf8_stdio 在 StringIO 上会因缺少 reconfigure 而静默跳过，
@@ -196,10 +195,17 @@ class TestPerft(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(perft_table(out), {1: 20, 2: 400})
 
-    def test_kiwipete_shows_the_two_missing_castling_moves(self):
-        code, out = run(["perft", "--depth", "1", "--fen", fixtures.KIWIPETE])
-        self.assertEqual(code, 0)
-        self.assertEqual(perft_table(out), {1: 46})      # 公开合法值是 48
+    def test_kiwipete_includes_castling_moves(self):
+        for flags in ([], ["--legal"]):
+            args = ["perft", "--depth", "1", "--fen", fixtures.KIWIPETE, *flags]
+            code, out = run(args)
+            self.assertEqual(code, 0)
+            self.assertEqual(perft_table(out), {1: 48})
+            self.assertIn("易位检查", out)
+            code, out = run(args + ["--rules", "simple"])
+            self.assertEqual(code, 0)
+            self.assertEqual(perft_table(out), {1: 46})
+            self.assertIn("易位已关闭", out)
 
     def test_rules_switch_is_reported(self):
         code, out = run(["perft", "--depth", "1", "--fen", fixtures.BLACK_EP_CAPTURE,
@@ -337,12 +343,12 @@ class TestSolve(unittest.TestCase):
         self.assertIn("♚", out)                 # g8 的黑王，两个局面里都在
         self.assertEqual(out.count("8 │"), 2)
 
-    def test_moves_three_exits_with_3_and_says_why(self):
+    def test_moves_four_exits_with_3_and_says_why(self):
         """未实现的能力必须显式报告，不能静默按 depth=2 求解。"""
-        code, out = run(["solve", "--moves", "3", "--fen", fixtures.BACK_RANK_MATE1])
+        code, out = run(["solve", "--moves", "4", "--fen", fixtures.BACK_RANK_MATE1])
         self.assertEqual(code, 3)
         self.assertIn("尚未实现", out)
-        self.assertIn("Stage 5", out)
+        self.assertIn("1..3", out)
         self.assertNotIn("将杀着法", out)
 
     def test_moves_two_is_supported(self):

@@ -9,11 +9,11 @@
 #
 # 每道题的预期答案都已用本实现实际求解并核对过（见 examples/solve_output.txt），
 # 并且与 tests/test_search.py 里那棵「全宽、无剪枝、无排序」的独立穷举搜索对拍
-# 一致。Stage 7 会再引入 python-chess + Stockfish 作为第三方参照。
+# 一致。第三方参照仅核验无底线兵的题目，见 docs/test_report.md。
 #
 # ---------------------------------------------------------------------------
-# 1. 阶梯杀（ladder mate）：1.Rb7! Kh8 2.Ra8#
-#    Rb7 **不将军**，它的作用是把黑王锁在第 8 横线上，黑方只剩 Kh8 一手。
+# 1. 阶梯杀（ladder mate）：1.Rb7! Kg8 2.Ra8#
+#    Rb7 **不将军**，它的作用是把黑王锁在第 8 横线上，黑方只剩 Kg8 一手。
 #    预期：b2b7 h8g8 a1a8
 7k/8/8/8/8/8/1R6/R5K1 w - - 0 1
 
@@ -33,6 +33,7 @@
 # 4. 逼和陷阱：1.Qc6?? 会立刻把黑王逼和（d8 王无子可动且未被将军），
 #    正解是 1.Kd6! Ke8 2.Qg8#。求解器必须把逼和当成「无解」而不是「取胜」。
 #    预期：e6d6 d8e8 c4g8
+# Synthetic regression fixture: unpromoted pawn on back rank.
 3k4/8/4K3/8/2Q5/8/8/4p3 w - - 0 1
 
 # 5. 黑方先走的两步杀：1...Kg6! 之后白王在 h8 动弹不得（f7/g7/h7 都被黑王
@@ -46,6 +47,7 @@
 #    默认规则集（standard，只升后）会报无解，这正是 promotion_full 开关在
 #    mate-in-2 上产生可观测差异的实证。
 #    预期（--rules full）：e7e8r h4h5 e8h8
+# Synthetic regression fixture: unpromoted pawn on back rank.
 8/4P3/8/K7/7k/8/6Q1/2p5 w - - 0 1
 
 # ---------------------------------------------------------------------------
@@ -58,8 +60,9 @@ rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
 
 # 8. 白方最好也只能逼和：Qg5 就是那手逼和着法，两步以内没有将杀。
 #    预期：无解，访问 928 个节点
+# Synthetic regression fixture: unpromoted pawn on back rank.
 7p/7k/8/1Q6/8/8/1K6/8 w - - 0 1
 
-# 9. Kiwipete——perft 的经典中局局面，分支因子大。预期：无解，访问 2293 个节点
-#    （关掉剪枝是 88637 个，39 倍差距，见 tests/test_search.py 的实测断言）
+# 9. Kiwipete——perft 的经典中局局面，分支因子大。预期：无解，访问 2472 个节点
+#    （关掉剪枝是 99999 个，40 倍差距，见 tests/test_search.py 的实测断言）
 r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1

@@ -1,0 +1,72 @@
+"""Three-move horizon, interruption and table correctness."""
+import unittest
+from threading import Event
+from unittest.mock import patch
+
+from chessmate import (FULL_RULES, START_FEN, SearchStopped, generate_legal_moves,
+                       is_checkmate, parse_fen, solve_mate, to_fen)
+from chessmate_gui.model import puzzles
+from tests.test_cli import run, run_capture_stderr
+
+THREE = "7k/8/8/4K3/8/8/8/Q7 w - - 0 1"
+NONE = "7k/8/8/8/3K4/8/8/Q7 w - - 0 1"
+
+
+class TestMateThree(unittest.TestCase):
+    def test_shortest_and_replay_both_colours(self):
+        for limit, fen in puzzles():
+            if limit != 3:
+                continue
+            with self.subTest(fen=fen):
+                pos = parse_fen(fen)
+                self.assertFalse(solve_mate(pos, 2, FULL_RULES).solved)
+                result = solve_mate(pos, 3, FULL_RULES)
+                self.assertEqual(result.mate_in, 3)
+                self.assertGreater(result.tt_hits, 0)
+                self.assertEqual(len(result.moves), 5)
+                for move in result.moves:
+                    self.assertIn(move, generate_legal_moves(pos, FULL_RULES))
+                    pos.make_move(move)
+                self.assertTrue(is_checkmate(pos, FULL_RULES))
+
+    def test_table_agrees_with_uncached_search(self):
+        for fen, expected in [(THREE, 3), (NONE, None)]:
+            pos = parse_fen(fen)
+            for enabled in (True, False):
+                result = solve_mate(pos, 3, use_table=enabled, use_ordering=False)
+                self.assertEqual(result.mate_in, expected)
+                self.assertEqual(bool(result.tt_hits), enabled)
+                self.assertEqual(to_fen(pos), fen)
+
+    def test_timeout_during_second_iteration(self):
+        pos = parse_fen(START_FEN)
+        key = pos.key
+        first = solve_mate(pos, 1)
+        # Deadline initialization, entire first iteration and two nodes of the second.
+        with patch("chessmate.search.monotonic", side_effect=[0]*(first.nodes+3)+[2]):
+            with self.assertRaises(SearchStopped) as ctx:
+                solve_mate(pos, 3, time_limit=1)
+        self.assertEqual(ctx.exception.completed, 1)
+        self.assertEqual(ctx.exception.reason, "timeout")
+        self.assertEqual((to_fen(pos), pos.key), (START_FEN, key))
+        self.assertEqual(first, solve_mate(pos, 1))
+
+    def test_cancel(self):
+        stop = Event()
+        stop.set()
+        with self.assertRaises(SearchStopped) as ctx:
+            solve_mate(parse_fen(THREE), 3, cancel=stop)
+        self.assertEqual(ctx.exception.reason, "cancelled")
+        self.assertEqual(ctx.exception.completed, 0)
+
+    def test_cli(self):
+        args = ["solve", "--moves", "3", "--fen", THREE]
+        code, output = run(args)
+        self.assertEqual(code, 0)
+        self.assertIn("3 步内将杀", output)
+        code, output = run(args + ["--limit", "0.0000000001"])
+        self.assertEqual(code, 4)
+        self.assertIn("超时", output)
+        self.assertNotIn("无法将杀", output)
+        for limit in ("0", "-3", "inf", "nan"):
+            self.assertEqual(run_capture_stderr(args + ["--limit", limit])[0], 3)

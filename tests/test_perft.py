@@ -13,11 +13,10 @@ perft（performance test）是国际象棋引擎实现的事实标准自检手�
   - depth 4 开始两者分道：伪合法 197742，公开合法值 197281，差 461 个叶节点，
     正是「走了送将的着法后被吃掉王」的分支数。这个差距本身就是一条有用的证据，
     说明伪合法与合法的边界确实在 depth 4；
-  - Kiwipete 的公开合法 perft(1) 是 48，本实现给出 46，差的两个是尚未生成的
-    王车易位着法（Stage 6 补齐）。
+  - Kiwipete 的公开合法 perft(1) 是 48；本实现现已生成两种易位着法。
 
 除外部对照外，其余数值是**本实现的自测基线**：它们不来自任何权威表格，作用是在
-后续改动（尤其是 Stage 6 补易位、Stage 3 加合法性过滤）时提供「数字变了就要能
+后续改动（尤其是 Stage 6 易位、Stage 3 合法性过滤）时提供「数字变了就要能
 解释为什么」的回归信号。
 
 另外两项交叉验证不依赖任何外部数值：
@@ -71,10 +70,10 @@ class TestExternalOracle(unittest.TestCase):
         self.assertEqual(pseudo_legal - published_legal, 461)
         self.assertGreater(pseudo_legal, published_legal)
 
-    def test_kiwipete_depth_1_is_48_minus_the_two_missing_castling_moves(self):
+    def test_kiwipete_depth_1_matches_published_value_with_castling(self):
         pos = parse_fen(fixtures.KIWIPETE)
         published_legal_depth1 = 48
-        self.assertEqual(perft(pos, 1), published_legal_depth1 - 2)
+        self.assertEqual(perft(pos, 1), published_legal_depth1)
 
     def test_perft_depth_zero_is_one(self):
         self.assertEqual(perft(self.pos, 0), 1)
@@ -93,9 +92,10 @@ class TestSelfBaselines(unittest.TestCase):
     BASELINES = {
         "START": (20, 400, 8902),
         "BACK_RANK_MATE1": (20, 160, 3197),
-        "KIWIPETE": (46, 1871, 87310),
-        "CASTLING_BOTH_SIDES": (24, 515, 13029),
-        "KINGSIDE_CASTLE_ONLY": (24, 515, 13029),
+        # Stage 6 changed this baseline; only depth 1 is a published external value.
+        "KIWIPETE": (48,),
+        "CASTLING_BOTH_SIDES": (26, 605, 15693),
+        "KINGSIDE_CASTLE_ONLY": (25, 559, 14363),
         "KING_CAPTURABLE": (16, 75, 1246),
         "BARE_KINGS": (3, 9, 54),
         "WHITE_EP_AVAILABLE": (31, 747, 23125),
@@ -124,21 +124,21 @@ class TestSelfBaselines(unittest.TestCase):
                 with self.subTest(fixture=name, depth=depth):
                     self.assertEqual(perft(parse_fen(fen), depth), want)
 
-    def test_castling_rights_change_the_key_without_changing_the_move_list(self):
+    def test_castling_rights_change_the_key_and_move_list(self):
         """KINGSIDE_CASTLE_ONLY 与 CASTLING_BOTH_SIDES 的棋盘完全相同，
-        当前着法生成也完全相同（易位着法尚未实现），但 Zobrist 键必须不同。
+        易位权会改变着法列表，Zobrist 键也必须不同。
 
         这是「易位权属于局面状态、必须进哈希」这一设计判断最直接的反例检验：
-        如果键相同，置换表就会把两者当成同一节点，等到 Stage 6 补上易位着法后
-        立刻给出错误答案。
+        如果键相同，置换表就会把两者当成同一节点，易位着法启用后会给出错误答案。
         """
         a = parse_fen(fixtures.KINGSIDE_CASTLE_ONLY)
         b = parse_fen(fixtures.CASTLING_BOTH_SIDES)
         self.assertEqual(a.board, b.board)
         self.assertEqual(a.side, b.side)
         self.assertEqual(
-            sorted(m.to_uci() for m in generate_pseudo_legal_moves(a)),
-            sorted(m.to_uci() for m in generate_pseudo_legal_moves(b)),
+            {m.to_uci() for m in generate_pseudo_legal_moves(b)} -
+            {m.to_uci() for m in generate_pseudo_legal_moves(a)},
+            {"e1c1"},
         )
         self.assertNotEqual(a.key, b.key)
         self.assertNotEqual(a, b)

@@ -1,18 +1,7 @@
 """ChessMateSolver 核心包：国际象棋「N 步以内将杀」求解器。
 
-本包为纯逻辑实现，**不依赖任何第三方库**，也**不含图形界面**——可视化通过
-CLI 的 Unicode / ASCII 文本棋盘完成，因此可以在无显示环境下完整测试。
-
-当前进度（Stage 4 + v0.5 记谱层）：局面状态表示、FEN 解析/序列化、Zobrist 哈希、
-攻击检测、伪合法着法生成、make/unmake、合法性过滤与将死/逼和识别、mate-in-1 求解、
-negamax + Alpha-Beta + 迭代加深 → mate-in-2、SAN 标准代数记谱。后续阶段加入
-置换表（mate-in-3）、王车易位着法生成与完整规则解锁。
-
-**与界面层的约定（为将来的 GUI 预留）**：本包内的函数一律**只返回数据或字符串，
-不做任何 I/O**。棋盘的呈现由 `Position.to_unicode()` / `to_ascii()` 给出文本，
-着法的人类可读形式由 `notation.to_san()` / `to_score()` 给出，求解结果由
-`MateResult` 这个数据对象承载。任何界面（CLI 或图形界面）都只需调用这三类
-函数再自行决定怎么画，不需要改动本包。
+本包实现着法生成、合法性判定、SAN 记谱、迭代加深、Alpha-Beta 与置换表。
+CLI 和 Tkinter 桌面端共享这些接口。核心包不依赖界面或外部引擎。
 """
 
 from .attack import attack_map, is_attacked, is_in_check, piece_attacks
@@ -59,6 +48,7 @@ from .search import (
     MATE_SCORE,
     MAX_PLY,
     MateSearch,
+    SearchStopped,
     moves_needed_to_plies,
     order_moves,
     solve_mate,
@@ -112,6 +102,7 @@ __all__ = [
     "MATE_SCORE",
     "MAX_PLY",
     "MateSearch",
+    "SearchStopped",
     "moves_needed_to_plies",
     "order_moves",
     "solve_mate",

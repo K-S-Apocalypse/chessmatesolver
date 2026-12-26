@@ -17,10 +17,8 @@
 这是一个*确定*的顺序，因此对着法列表排序或取第一个满足条件的着法都可复现——
 对回归测试很重要。
 
-王车易位的着法生成**尚未实现**（推迟到 Stage 6），原因见 docs/rules_scope.md：
-易位需要「起点、途经点、终点三格都不被攻击」的判定，依赖本模块之外的合法性
-基础设施，且在三步将杀题目中出现频率极低。当前 rules.castling 开关只影响
-易位权的*维护*（Position.make_move 里始终正确更新），不影响着法生成。
+王车易位的生成在伪合法层中检查易位权、车与王的位置、通路空格，以及王的起点、
+途经点和终点是否受攻击。其余着法仍由 legal.py 检查走后王是否安全。
 """
 
 from __future__ import annotations
@@ -28,22 +26,34 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from .constants import (
+    BLACK_HOME_ROW,
+    BLACK,
     BLACK_PROMOTION_ROW,
     BLACK_PAWN_START_ROW,
     BOARD_SIZE,
+    CASTLE_BLACK_KINGSIDE,
+    CASTLE_BLACK_QUEENSIDE,
+    CASTLE_WHITE_KINGSIDE,
+    CASTLE_WHITE_QUEENSIDE,
+    CASTLING_ROOK_SQUARES,
     EMPTY,
+    KING,
     NO_PROMOTION,
     PAWN,
     PAWN_PUSH_DELTA,
     PROMOTION_TYPES,
     QUEEN,
+    ROOK,
     SLIDING_DELTAS,
     STEPPER_DELTAS,
     WHITE_PROMOTION_ROW,
+    WHITE,
+    WHITE_HOME_ROW,
     WHITE_PAWN_START_ROW,
     in_board,
     side_of,
 )
+from .attack import is_attacked
 from .move import Move
 from .rules import DEFAULT_RULES, Rules
 
@@ -159,6 +169,55 @@ def _gen_stepper(
             moves.append(Move(row, col, r, c))
 
 
+def _gen_castling(position: "Position", row: int, col: int, moves: list[Move]) -> None:
+    """追加当前王可走的易位着法（包括易位专属的攻击格约束）。"""
+    side = position.side
+    home_row = WHITE_HOME_ROW if side == WHITE else BLACK_HOME_ROW
+    if row != home_row or col != 4 or position.board[row][col] != (side | KING):
+        return
+
+    enemy = side ^ 8
+    board = position.board
+    options = (
+        (CASTLE_WHITE_KINGSIDE if side == WHITE else CASTLE_BLACK_KINGSIDE,
+         7, (5, 6), 5, 6),
+        (CASTLE_WHITE_QUEENSIDE if side == WHITE else CASTLE_BLACK_QUEENSIDE,
+         0, (1, 2, 3), 3, 2),
+    )
+    for right, rook_col, empty_cols, transit_col, king_dest in options:
+        if not (position.castling & right):
+            continue
+        if board[home_row][rook_col] != (side | ROOK):
+            continue
+        if any(board[home_row][c] != EMPTY for c in empty_cols):
+            continue
+        if is_attacked(position, home_row, 4, enemy):
+            continue
+
+        # 测试途经格时移开王，避免王原格遮挡敌方射线。
+        board[home_row][4] = EMPTY
+        board[home_row][transit_col] = side | KING
+        transit_attacked = is_attacked(position, home_row, transit_col, enemy)
+        board[home_row][transit_col] = EMPTY
+        board[home_row][4] = side | KING
+        if transit_attacked:
+            continue
+
+        # 终点也在王移开后检测，防止被原格上的王遮住攻击线。
+        rook_from, rook_to = CASTLING_ROOK_SQUARES[right]
+        board[home_row][4] = EMPTY
+        board[rook_from[0]][rook_from[1]] = EMPTY
+        board[home_row][king_dest] = side | KING
+        board[rook_to[0]][rook_to[1]] = side | ROOK
+        dest_attacked = is_attacked(position, home_row, king_dest, enemy)
+        board[rook_to[0]][rook_to[1]] = EMPTY
+        board[home_row][king_dest] = EMPTY
+        board[rook_from[0]][rook_from[1]] = side | ROOK
+        board[home_row][4] = side | KING
+        if not dest_attacked:
+            moves.append(Move(home_row, 4, home_row, king_dest, castling=right))
+
+
 def generate_pseudo_legal_moves(
     position: "Position",
     rules: Rules = DEFAULT_RULES,
@@ -186,6 +245,8 @@ def generate_pseudo_legal_moves(
                 _gen_sliding(board, side, row, col, ptype, moves)
             else:
                 _gen_stepper(board, side, row, col, ptype, moves)
+                if ptype == KING and rules.castling:
+                    _gen_castling(position, row, col, moves)
 
     return moves
 

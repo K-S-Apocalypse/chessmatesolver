@@ -51,6 +51,7 @@ class MateResult:
     mate_in: Optional[int]          # 实际找到的最短将杀步数；None = depth 内无解
     moves: tuple[Move, ...]         # 主线着法，求解方先走，双方交替
     nodes: int                      # 访问过的局面数（含根局面）
+    tt_hits: int = 0
 
     @property
     def solved(self) -> bool:

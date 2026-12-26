@@ -1,4 +1,4 @@
-"""negamax + Alpha-Beta 搜索与迭代加深（Stage 4：mate-in-2）。
+"""negamax + Alpha-Beta 搜索与迭代加深（含限时与置换表）。
 
 Stage 3 的 mate-in-1 是「遍历所有着法看哪个直接将杀」。mate-in-2 不行：白方走完
 第一手之后，**黑方会选对自己最有利的那一手应着**，白方必须在黑方*所有*应着之后
@@ -26,9 +26,9 @@ alpha-beta 的窗口传递（`-beta, -alpha`）也就只有一处，不容易写
 两个方向都能提前退出，这正是 alpha-beta 在窗口收窄到 [0, 1] 时的行为。所以
 「没有评估函数」不等于「没有剪枝」；真正的将杀求解器（ mate solver）就是靠这个。
 
-## 为什么必须先做将军着法
+## 为什么优先尝试将军着法
 
-将杀的定义是「被将军且无合法应着」，所以求解方的制胜着法**一定是将军**。把将军
+将杀的定义是「被将军且无合法应着」，所以求解方的最后一手**一定是将军**。把将军
 着法排到列表最前面，OR 节点往往在第一个分支就拿到必胜分并触发截断。
 
 但**不能只搜将军着法**：mate-in-2 的第一步完全可能是「等着」（quiet key）——
@@ -55,13 +55,15 @@ alpha-beta 下这**不总是可靠**：被截断的分支返回的是界（bound
 ## 节点计数口径
 
 沿用 Stage 3：每进入一次 negamax 记 1 个节点。`MateResult.nodes` 是**整次求解**
-的累计值，包含迭代加深的各轮与主线重建。这个数字是 Stage 5 衡量置换表与走法排序
-收益的唯一客观指标，所以口径必须跨阶段稳定。
+的累计值，包含迭代加深的各轮与主线重建。命中置换表直接返回也算一次访问。
 """
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import TYPE_CHECKING
+from time import monotonic
+from threading import Event
 
 from .attack import is_in_check
 from .legal import generate_legal_moves, generate_legal_moves_with_check, has_legal_move
@@ -106,12 +108,21 @@ def order_moves(annotated: list[tuple[Move, bool]]) -> list[Move]:
     哪一条」（CHECKING_KEY_MATE2 就有两条两步杀，两种设置各选一条）。因此
     tests/test_search.py 断言的是**结论不变、主线仍成立**，而不是「节点数一定
     下降」。真正稳定带来数量级收益的是 alpha-beta 剪枝本身：同样这五个局面，
-    关掉剪枝与排序后的节点数是 3.2 到 20.6 倍；全部 42 个夹具上是 1.0 到 56.6 倍
-    （1.0 出现在只有 2 个节点的终局夹具上）。
+    关掉剪枝与排序后的节点数是 3.2 到 20.6 倍。终局夹具则没有可剪的分支。
     """
     checks = [move for move, gives_check in annotated if gives_check]
     quiets = [move for move, gives_check in annotated if not gives_check]
     return checks + quiets
+
+
+class SearchStopped(Exception):
+    """Only fully completed iterations establish a bound on mate distance."""
+
+    def __init__(self, reason, completed, nodes):
+        super().__init__(reason)
+        self.reason = reason
+        self.completed = completed
+        self.nodes = nodes
 
 
 class MateSearch:
@@ -125,7 +136,7 @@ class MateSearch:
     - `use_pruning=False`：不做 alpha-beta 截断、不做将杀距离剪枝，退化为全宽
       minimax。结论必须与开启时完全一致（tests 对此有断言），差别只在节点数。
       实测 mate-in-2 的收益是数量级的：起始局面 545 → 9344（17 倍），
-      Kiwipete 2293 → 88637（39 倍）。
+      Kiwipete 2472 → 99999（40 倍）。
     - `use_ordering=False`：不做将军优先排序，按生成顺序搜索。结论同样不变，
       但**节点数不保证下降**——见 order_moves 的实测记录。
 
@@ -143,6 +154,12 @@ class MateSearch:
         self.use_pruning = use_pruning
         self.use_ordering = use_ordering
         self.nodes = 0
+        self.table = {}
+        self.use_table = False
+        self.hits = 0
+        self.completed = 0
+        self.deadline = None
+        self.cancel = None
 
     def legal_moves(self, position: "Position") -> list[Move]:
         """当前走子方的合法着法，按开关决定是否重排。"""
@@ -164,7 +181,31 @@ class MateSearch:
         「把分数夹回窗口内」，因为本项目只在根节点读一次分数，中间节点的分数
         只用于取负上抛，fail-soft 反而保留了更多信息。
         """
+        if self.cancel is not None and self.cancel.is_set():
+            raise SearchStopped("cancelled", self.completed, self.nodes)
+        if self.deadline is not None and monotonic() >= self.deadline:
+            raise SearchStopped("timeout", self.completed, self.nodes)
         self.nodes += 1
+        if not self.use_table or depth <= 0:
+            return self._evaluate(position, depth, alpha, beta, ply)
+
+        # Scores encode root-relative mate distance. Match both ply and horizon.
+        key = (position.key, depth, ply)
+        cached = self.table.get(key)
+        if cached:
+            value, bound = cached
+            if (bound == "exact" or (bound == "lower" and value >= beta)
+                    or (bound == "upper" and value <= alpha)):
+                self.hits += 1
+                return value
+        value = self._evaluate(position, depth, alpha, beta, ply)
+        bound = "upper" if value <= alpha else "lower" if value >= beta else "exact"
+        if len(self.table) < 100_000:
+            self.table[key] = value, bound
+        return value
+
+    def _evaluate(self, position, depth, alpha, beta, ply):
+
         checked = is_in_check(position)
 
         if depth <= 0:
@@ -252,12 +293,16 @@ def solve_mate(
     rules: Rules = DEFAULT_RULES,
     use_pruning: bool = True,
     use_ordering: bool = True,
+    *,
+    time_limit: float | None = None,
+    cancel: Event | None = None,
+    use_table: bool | None = None,
 ) -> MateResult:
     """用迭代加深求解「当前走子方能否在 max_moves 步以内将杀」。
 
-    迭代加深（IDDFS）在这里不是可选优化，而是**正确性要求**：直接搜 depth=3 得到
-    的将杀未必最短，而按 depth=1、3、5 依次搜索，第一个成功的深度就保证是最短步数。
-    副产品是「超时可以在上一轮的完整结果处停下」——Stage 9 的时间预算控制会用到。
+    按 depth=1、3、5 依次搜索，第一个成功的深度就保证是最短步数。
+    这样也可以在找到浅层解时直接结束，避免展开更深的搜索树。
+    超时或取消抛出 SearchStopped，completed 表示完整搜索过的步数上限。
 
     返回的 MateResult.mate_in 为 None 表示「在 max_moves 步以内没找到」，不等于
     「不可能将杀」。这个区别在 CLI 输出里会明确写出。
@@ -268,6 +313,14 @@ def solve_mate(
     side = position.side
     searcher = MateSearch(rules, use_pruning=use_pruning, use_ordering=use_ordering)
 
+    # Search a private board so interruption cannot leak partial moves.
+    position = position.copy()
+    searcher.use_table = (max_moves >= 3 and use_pruning) if use_table is None else use_table
+    searcher.cancel = cancel
+    if time_limit is not None:
+        if not isfinite(time_limit) or time_limit < 0:
+            raise ValueError("time_limit 必须是非负有限秒数")
+        searcher.deadline = monotonic() + time_limit
     for moves_needed in range(1, max_moves + 1):
         depth = moves_needed_to_plies(moves_needed)
         score = searcher.negamax(position, depth, -INF, INF, 0)
@@ -279,9 +332,11 @@ def solve_mate(
                 depth=moves_needed,
                 mate_in=moves_needed,
                 moves=tuple(line),
-                nodes=searcher.nodes,
+                nodes=searcher.nodes, tt_hits=searcher.hits,
             )
 
+        searcher.completed = moves_needed
+
     return MateResult(
-        side=side, depth=max_moves, mate_in=None, moves=(), nodes=searcher.nodes
+        side=side, depth=max_moves, mate_in=None, moves=(), nodes=searcher.nodes, tt_hits=searcher.hits
     )

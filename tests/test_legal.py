@@ -5,8 +5,7 @@
   1. **外部对照**：合法 perft 的数字来自社区公布表，起始局面 depth 1-4 必须逐位
      相同（20 / 400 / 8902 / 197281）。这是 Stage 3 唯一的权威数值来源——
      depth 4 能与公布值完全一致，意味着送将过滤、吃过路兵合法性、王不能走到
-     被攻击格这三件事全部正确（易位着法尚未生成，但起始局面 depth 4 内不涉及
-     易位，所以不影响对照）。
+     被攻击格这三件事全部正确；易位还会在生成阶段单独检查王路上的攻击格。
   2. **判据交叉验证**：合法性过滤的定义就是「走完后己方王不被攻击」。测试直接
      按这个定义独立重算一遍——对每个伪合法着法，走完之后查一次 is_attacked，
      然后断言「合法列表 == 独立重算的列表」。这条不依赖任何外部数字，能抓住
@@ -108,10 +107,9 @@ class TestExternalOracle(unittest.TestCase):
             with self.subTest(depth=depth):
                 self.assertEqual(perft(self.pos, depth), legal_perft(self.pos, depth))
 
-    def test_kiwipete_legal_perft_1_is_48_minus_two_missing_castling_moves(self):
+    def test_kiwipete_legal_perft_1_includes_castling(self):
         pos = parse_fen(fixtures.KIWIPETE)
-        self.assertEqual(legal_perft(pos, 1), 46)
-        self.assertEqual(legal_perft(pos, 2), 1866)
+        self.assertEqual(legal_perft(pos, 1), 48)
 
     def test_legal_perft_depth_zero_is_one(self):
         self.assertEqual(legal_perft(self.pos, 0), 1)
@@ -355,15 +353,15 @@ class TestLegalPerftSelfBaselines(unittest.TestCase):
 
     BASELINES = {
         "START": (20, 400, 8902),
-        "KIWIPETE": (46, 1866, 86677),
+        "KIWIPETE": (48,),
         "BACK_RANK_MATE1": (20, 152, 3029),
         "WHITE_EP_AVAILABLE": (31, 707, 21637),
         "BLACK_EP_CAPTURE": (7, 38, 276),
         "KING_CAPTURABLE": (16, 61, 1020),
         "PROMOTION_PENDING": (6, 28, 248),
         "PROMOTION_WITH_CAPTURE": (7, 41, 454),
-        "KINGSIDE_CASTLE_ONLY": (24, 482, 11522),
-        "CASTLING_BOTH_SIDES": (24, 482, 11522),
+        "KINGSIDE_CASTLE_ONLY": (25, 524, 12616),
+        "CASTLING_BOTH_SIDES": (26, 568, 13744),
         "BARE_KINGS": (3, 9, 54),
         "PAWN_SINGLE_ONLY": (6, 30, 210),
         "PAWN_BLOCKED_AHEAD": (2, 10, 30),

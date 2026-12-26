@@ -2,9 +2,8 @@
 #
 # 安装：python -m pip install -r requirements-dev.txt
 #
-# 说明：python-chess 与 Stockfish 只被 tests/oracle.py 使用，作为「参照答案」
-#       交叉验证自研实现的正确性，不参与 src/ 下任何核心逻辑。
-#       二者的分工在 README「来源与 AI 使用声明」与 docs/test_report.md 中说明。
+# benchmarks/verify.py 使用 python-chess 独立核验，可选用本机 Stockfish 可执行文件。
+# 安装与复现步骤见 docs/test_report.md。两者均不参与核心求解。
 
 pytest>=7.0          # 测试运行器；本项目测试同时兼容标准库 unittest，未安装 pytest 也可运行
-python-chess>=1.10   # 参照实现，用于生成期望答案
+python-chess==1.999  # 参照实现，提供 chess 和 chess.engine

@@ -1,0 +1,65 @@
+"""Resizable board shared by the solver and the position editor."""
+import tkinter as tk
+
+from chessmate.constants import BLACK, PIECE_TO_UNICODE
+
+PAPER = "#f5f6f2"
+INK = "#192e2a"
+GREEN = "#16654f"
+SQUARES = ("#f0e9d7", "#7c9e89")
+
+
+class Board(tk.Canvas):
+    def __init__(self, parent, size=470):
+        super().__init__(parent, width=size, height=size, bg=PAPER, highlightthickness=0)
+        self.flipped = False
+        self.cells = None
+        self.last = ()
+        self.alert = None
+        self.bind("<Configure>", self.draw)
+
+    def show(self, cells, last=(), alert=None):
+        self.cells, self.last, self.alert = cells, last, alert
+        self.draw()
+
+    def geometry_info(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        step = max(1, (min(w, h) - 36) // 8)
+        return w // 2 - 4 * step, h // 2 - 4 * step, step
+
+    def square(self, r, c):
+        return (7-r, 7-c) if self.flipped else (r, c)
+
+    def locate(self, x, y):
+        left, top, step = self.geometry_info()
+        row, col = (y-top)//step, (x-left)//step
+        if 0 <= row < 8 and 0 <= col < 8:
+            return self.square(row, col)
+
+    def draw(self, event=None):
+        if self.cells is None:
+            return
+        self.delete("all")
+        left, top, step = self.geometry_info()
+        font = ("Segoe UI Symbol", -max(1, int(step * .84)))
+        for i in range(8):
+            r, c = self.square(i, i)
+            self.create_text(left-10, top+(i+.5)*step, text=8-r, fill=INK)
+            self.create_text(left+(i+.5)*step, top+8*step+10, text="abcdefgh"[c], fill=INK)
+            for j in range(8):
+                row, col = self.square(i, j)
+                x, y = left+j*step, top+i*step
+                color = SQUARES[(i+j) % 2]
+                if (row, col) in self.last:
+                    color = ("#f6da76", "#e5bd55")[(i+j) % 2]
+                if (row, col) == self.alert:
+                    color = "#ee8375"
+                self.create_rectangle(x, y, x+step, y+step, fill=color, outline="")
+                piece = self.cells[row][col]
+                if piece:
+                    center = x+step/2, y+step/2
+                    if not piece & BLACK:
+                        self.create_text(*center, text=PIECE_TO_UNICODE[piece | BLACK],
+                                         fill="white", font=font)
+                    self.create_text(*center, text=PIECE_TO_UNICODE[piece],
+                                     fill="#142322", font=font)

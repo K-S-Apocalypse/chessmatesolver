@@ -4,9 +4,7 @@
 #   python main.py solve --file examples/mate_in_one.fen
 #   python main.py solve --file examples/mate_in_one.fen --board --unicode
 #
-# 每道题的「预期答案」都已用本实现实际求解并核对过（见 examples/solve_output.txt），
-# 不是凭记忆写的。Stage 7 会引入 python-chess + Stockfish 作为独立参照再做一次
-# 交叉验证。
+# 交叉验证方法见 docs/test_report.md。第 9、10 题在 simple 下无解。
 #
 # ---------------------------------------------------------------------------
 # 1. 底线将杀（back-rank mate）：Ra8#
@@ -52,3 +50,10 @@ rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
 #    第 4 横线打开，a4 的黑王暴露在 h4 白后射程下，因此该着法非法。
 #    伪合法着法 7 个，合法着法 6 个。预期：无解
 8/8/8/8/k2Pp2Q/8/8/3K4 b - d3 0 1
+
+# 9. 唯一杀着为后翼易位 O-O-O#（e1c1）。直接 Rd1+ 会放走 Kc2。
+8/8/8/6B1/1Q6/3k2N1/8/R3K3 w Q - 0 1
+
+# 10. 黑方刚走 ...f5，唯一杀着为吃过路兵 gxf6#（g5f6）。
+#     两个兵同时离开第 5 横线，a5 白车将军。
+8/6BK/8/R4pPk/8/5PP1/8/8 w - f6 0 2

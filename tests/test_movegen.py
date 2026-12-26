@@ -74,22 +74,49 @@ class TestStartPosition(unittest.TestCase):
         self.assertEqual(moves_from(self.pos, (7, 1)), ["b1a3", "b1c3"])
         self.assertEqual(moves_from(self.pos, (7, 6)), ["g1f3", "g1h3"])
 
-    def test_no_castling_is_generated_yet(self):
-        """易位着法生成推迟到 Stage 6，当前即使有完整易位权也不产生 e1g1 / e1c1。"""
+    def test_start_position_has_no_castling_until_the_path_is_clear(self):
         self.assertFalse(any(m.is_castling for m in generate_pseudo_legal_moves(self.pos)))
-        self.assertNotIn("e1g1", uci_set(self.pos))
-        self.assertNotIn("e1c1", uci_set(self.pos))
 
-    def test_kiwipete_is_46_because_two_castling_moves_are_missing(self):
-        """Kiwipete 的公开合法 perft(1) 是 48，本实现的 46 正好差两个易位着法。
-
-        这是一个有意的、可核对的差距：等到 Stage 6 补上易位生成，这个数字应变成
-        48，届时本用例会失败以提醒更新。
-        """
+    def test_kiwipete_generates_both_castles(self):
         pos = parse_fen(fixtures.KIWIPETE)
-        self.assertEqual(len(generate_pseudo_legal_moves(pos)), 46)
-        self.assertNotIn("e1g1", uci_set(pos))
-        self.assertNotIn("e1c1", uci_set(pos))
+        self.assertEqual(len(generate_pseudo_legal_moves(pos)), 48)
+        self.assertIn("e1g1", uci_set(pos))
+        self.assertIn("e1c1", uci_set(pos))
+
+    def test_castling_requires_the_matching_right_and_rook(self):
+        self.assertEqual(
+            {m.to_uci() for m in generate_pseudo_legal_moves(
+                parse_fen("4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1")) if m.is_castling},
+            {"e1g1", "e1c1"},
+        )
+        self.assertFalse(any(m.is_castling for m in generate_pseudo_legal_moves(
+            parse_fen("4k3/8/8/8/8/8/8/R3K2R w - - 0 1"))))
+        self.assertFalse(any(m.is_castling for m in generate_pseudo_legal_moves(
+            parse_fen("4k3/8/8/8/8/8/8/4K3 w K - 0 1"))))
+        self.assertFalse(any(m.is_castling for m in generate_pseudo_legal_moves(
+            parse_fen("4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1"), SIMPLE_RULES)))
+
+    def test_black_castling_uses_the_black_rights_and_home_rank(self):
+        pos = parse_fen("r3k2r/8/8/8/8/8/8/4K3 b kq - 0 1")
+        self.assertEqual(
+            {m.to_uci() for m in generate_pseudo_legal_moves(pos) if m.is_castling},
+            {"e8g8", "e8c8"},
+        )
+
+    def test_castling_is_blocked_by_attacked_origin_transit_or_destination(self):
+        attacked = (
+            "k3r3/8/8/8/8/8/8/4K2R w K - 0 1",  # e1
+            "k4r2/8/8/8/8/8/8/4K2R w K - 0 1",  # f1
+            "k5r1/8/8/8/8/8/8/4K2R w K - 0 1",  # g1
+        )
+        for fen in attacked:
+            with self.subTest(fen=fen):
+                self.assertFalse(any(m.to_uci() == "e1g1" for m in
+                                     generate_pseudo_legal_moves(parse_fen(fen))))
+        queenside_transit_attacked = parse_fen(
+            "k2r4/8/8/8/8/8/8/R3K3 w Q - 0 1")
+        self.assertFalse(any(m.to_uci() == "e1c1" for m in
+                             generate_pseudo_legal_moves(queenside_transit_attacked)))
 
 
 class TestPawnMoves(unittest.TestCase):

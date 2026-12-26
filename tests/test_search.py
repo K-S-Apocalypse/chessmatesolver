@@ -366,9 +366,9 @@ class TestPruningAndOrderingAreBehaviourNeutral(unittest.TestCase):
         """把 README 里引用的剪枝倍数固定下来（自测基线，非正确性证据）。
 
         mate-in-2（depth=3）实测：起始局面 545 vs 9344（17 倍），
-        Kiwipete 2293 vs 88637（39 倍），WHITE_EP_AVAILABLE 1063 vs 22408（21 倍）。
+        Kiwipete 2472 vs 99999（40 倍），WHITE_EP_AVAILABLE 1063 vs 22408（21 倍）。
         """
-        expected = {"START": (545, 9344), "KIWIPETE": (2293, 88637),
+        expected = {"START": (545, 9344), "KIWIPETE": (2472, 99999),
                     "WHITE_EP_AVAILABLE": (1063, 22408)}
         for name, (want_pruned, want_plain) in expected.items():
             with self.subTest(name=name):

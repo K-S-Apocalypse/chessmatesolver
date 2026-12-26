@@ -1,0 +1,337 @@
+"""Tk desktop client. All widget access stays on the event thread."""
+import tkinter as tk
+from tkinter import ttk
+
+from chessmate.fen import to_fen
+from chessmate.legal import Status
+from chessmate.rules import FULL_RULES, STANDARD_RULES, SIMPLE_RULES
+from chessmate.search import SearchStopped
+from .board import Board, GREEN, INK, PAPER
+from .model import Jobs, branch, defenses, load_position, playback, puzzles
+
+RULES = {"full · 完整升变": FULL_RULES, "standard · 只升后": STANDARD_RULES,
+         "simple · 简化": SIMPLE_RULES}
+STATES = {Status.ONGOING: "走子", Status.CHECK: "被将军",
+          Status.CHECKMATE: "被将杀", Status.STALEMATE: "逼和"}
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        root.title("ChessMateSolver  ·  国际象棋残局")
+        root.configure(bg=PAPER)
+        root.minsize(790, 620)
+        root.geometry("1000x730")
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.option_add("*Font", "{Microsoft YaHei UI} 10")
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure(".", font=("Microsoft YaHei UI", 10), background=PAPER,
+                        foreground=INK)
+        style.configure("TButton", padding=(9, 5))
+        style.configure("Go.TButton", foreground="white", background=GREEN, padding=8)
+        style.map("Go.TButton", background=[("disabled", "#94a69e"), ("active", "#104633")])
+        self.jobs = Jobs()
+        self.timer = None
+        self.frames = []
+        self.root_mate_in = None
+        self.index = 0
+        self.prefix = None
+        self.fen = tk.StringVar()
+        self.library = list(puzzles())
+
+        header = ttk.Frame(root, padding=(20, 14, 20, 6))
+        header.pack(fill="x")
+        ttk.Label(header, text="ChessMateSolver", font=("Segoe UI", 18, "bold"),
+                  foreground=GREEN).pack(side="left")
+        ttk.Button(header, text="摆棋", command=self.edit).pack(side="right", padx=(8, 0))
+        titles = [f"{n:02}   ·   {d} 步以内   ·   {'黑' if fen.split()[1]=='b' else '白'}先"
+                  for n, (d, fen) in enumerate(self.library, 1)]
+        titles[0] = "01   ·   升变练习   ·   白先"
+        self.library_box = ttk.Combobox(header, state="readonly", values=titles, width=25)
+        self.library_box.pack(side="right")
+        self.library_box.bind("<<ComboboxSelected>>", self.choose)
+        ttk.Label(header, text="题库").pack(side="right", padx=8)
+
+        bar = ttk.Frame(root, padding=(20, 4))
+        bar.pack(fill="x")
+        ttk.Label(bar, text="FEN").pack(side="left", padx=(0, 10))
+        entry = ttk.Entry(bar, textvariable=self.fen, font=("Consolas", 11))
+        entry.pack(side="left", expand=True, fill="x", ipady=4)
+        entry.bind("<Return>", lambda e: self.load())
+
+        ttk.Button(bar, text="加载", command=self.load).pack(side="left", padx=(8, 0))
+
+        body = ttk.Frame(root, padding=(10, 10, 20, 14))
+        body.pack(fill="both", expand=True)
+        side = ttk.Frame(body, width=275)
+        side.pack(side="right", fill="y", padx=(14, 0))
+        side.pack_propagate(False)
+        left = ttk.Frame(body)
+        left.pack(side="left", fill="both", expand=True)
+        tools = ttk.Frame(left)
+        tools.pack(fill="x", padx=10)
+        self.turn = ttk.Label(tools, font=("Microsoft YaHei UI", 11, "bold"))
+        self.turn.pack(side="left")
+        ttk.Button(tools, text="翻转", command=self.flip).pack(side="right")
+        ttk.Button(tools, text="复制当前 FEN", command=self.copy).pack(side="right", padx=6)
+        controls = ttk.Frame(left)
+        controls.pack(side="bottom", pady=5)
+        for label, action in [("起点", lambda: self.jump(0)), ("上一步", lambda: self.jump(self.index-1)),
+                              ("播放", self.toggle), ("下一步", lambda: self.jump(self.index+1)),
+                              ("终点", lambda: self.jump(len(self.frames)-1))]:
+            button = ttk.Button(controls, text=label, width=6, command=action)
+            button.pack(side="left", padx=2)
+            if label == "播放":
+                self.play_button = button
+        self.board = Board(left)
+        self.board.pack(fill="both", expand=True)
+
+        def choice(title, values, index):
+            row = ttk.Frame(side)
+            row.pack(fill="x", pady=4)
+            ttk.Label(row, text=title).pack(side="left")
+            box = ttk.Combobox(row, state="readonly", values=values, width=19)
+            box.current(index)
+            box.pack(side="right")
+            box.bind("<<ComboboxSelected>>", lambda e: self.load())
+            return box
+
+        self.depth = choice("步数上限", (1, 2, 3), 1)
+        self.rules = choice("规则", tuple(RULES), 0)
+        self.limit = choice("限时（秒）", (1, 5, 10, 30, 60, 120), 3)
+        actions = ttk.Frame(side)
+        actions.pack(fill="x", pady=10)
+        self.go = ttk.Button(actions, text="开始求解", style="Go.TButton", command=self.solve)
+        self.go.pack(side="left", fill="x", expand=True)
+        self.stop = ttk.Button(actions, text="停止", width=6, command=self.cancel)
+        self.stop.pack(side="right", padx=(6, 0))
+        self.message = ttk.Label(side, foreground=GREEN, wraplength=270, justify="left",
+                                 font=("Microsoft YaHei UI", 11, "bold"))
+        self.message.pack(fill="x", pady=6)
+        self.stats = ttk.Label(side, foreground="#526a64")
+        self.stats.pack(fill="x")
+        ttk.Separator(side).pack(fill="x", pady=12)
+        ttk.Label(side, text="主线   /   点击棋谱跳转").pack(anchor="w")
+        self.reply = ttk.Combobox(side, state="disabled")
+        self.reply.pack(side="bottom", fill="x")
+        self.reply.bind("<<ComboboxSelected>>", self.vary)
+        ttk.Label(side, text="防守分支").pack(side="bottom", anchor="w")
+        self.line = tk.Listbox(side, font=("Consolas", 12), highlightthickness=0,
+                               relief="flat", selectbackground=GREEN, exportselection=False,
+                               activestyle="none", fg=INK)
+        self.line.pack(expand=True, fill="both", pady=8)
+        self.line.bind("<<ListboxSelect>>", self.select)
+        self.library_box.current(0)
+        self.choose()
+        self.fen_trace = self.fen.trace_add("write", self.dirty)
+        self.poll_id = root.after(60, self.poll)
+
+    def choose(self, event=None):
+        depth, fen = self.library[self.library_box.current()]
+        self.depth.set(depth)
+        self.loaded = fen
+        self.fen.set(fen)
+        self.load()
+
+    def dirty(self, *args):
+        if self.fen.get().strip() != self.loaded:
+            self.cancel()
+            self.pause()
+            self.library_box.set("")
+            self.reply.configure(state="disabled")
+            self.message.configure(text="输入已更改，加载后更新棋盘")
+
+    def load(self):
+        self.cancel()
+        self.pause()
+        self.stats.configure(text="")
+        self.line.delete(0, "end")
+        self.frames = []
+        self.root_mate_in = None
+        self.prefix = None
+        self.reply.set("")
+        self.reply.configure(state="disabled")
+        self.loaded = self.fen.get().strip()
+        if self.library_box.current() >= 0 and self.loaded != self.library[self.library_box.current()][1]:
+            self.library_box.set("")
+        try:
+            pos = load_position(self.loaded)
+        except ValueError as exc:
+            self.message.configure(text=f"局面无效\n{str(exc)[:90]}")
+            self.board.show([[0]*8 for _ in range(8)])
+            self.turn.configure(text="未加载")
+            return False
+        self.active_rules = RULES[self.rules.get()]
+        self.display(playback(pos, (), self.active_rules))
+        state = self.frames[0].state
+        if state in (Status.STALEMATE, Status.CHECKMATE):
+            self.message.configure(text="终局 · " + STATES[state])
+            return False
+        self.message.configure(text="已就绪")
+        return True
+
+    def busy(self, value):
+        self.go.configure(state="disabled" if value else "normal")
+        self.stop.configure(state="normal" if value else "disabled")
+
+    def solve(self):
+        if self.load():
+            self.busy(True)
+            self.message.configure(text="正在搜索…")
+            self.jobs.start(self.frames[0].position, int(self.depth.get()),
+                            self.active_rules, int(self.limit.get()))
+
+    def vary(self, event=None):
+        move = self.options[self.reply.get()]
+        if move == self.frames[self.index+1].move:
+            self.jump(self.index+1)
+            return
+        self.pause()
+        self.prefix, depth = branch(self.frames, self.index, move, self.active_rules,
+                                    self.root_mate_in)
+        self.busy(True)
+        self.message.configure(text="正在计算防守分支…")
+        self.stats.configure(text="")
+        self.jobs.start(self.prefix[-1].position, depth, self.active_rules, int(self.limit.get()))
+        self.update_replies()
+
+    def update_replies(self):
+        self.options = defenses(self.frames, self.index, self.active_rules)
+        if self.options and self.jobs.future is None and self.loaded == self.fen.get().strip():
+            self.reply.configure(values=list(self.options), state="readonly")
+            current = self.frames[self.index+1].move
+            self.reply.set(next(san for san, move in self.options.items() if move == current))
+        else:
+            self.reply.configure(state="disabled")
+            self.reply.set("走到对手回合时可选择")
+
+    def cancel(self):
+        if self.jobs.future is not None:
+            self.jobs.discard()
+            self.prefix = None
+            if self.frames:
+                self.update_replies()
+            self.message.configure(text="搜索已取消")
+        self.busy(False)
+
+    def poll(self):
+        self.poll_id = self.root.after(60, self.poll)
+        future = self.jobs.future
+        if future is None or not future.done():
+            return
+        self.jobs.future = None
+        prefix, self.prefix = self.prefix, None
+        self.busy(False)
+        self.update_replies()
+        try:
+            result, frames, seconds = future.result()
+        except SearchStopped as exc:
+            self.message.configure(text=f"已超时 · 完成 {exc.completed} 步搜索\n目标深度结论未知")
+            self.stats.configure(text=f"{exc.nodes:,} 个节点")
+        except Exception as exc:
+            self.message.configure(text=f"搜索失败\n{str(exc)[:90]}")
+        else:
+            summary = (f"{result.mate_in} 步强制将杀" if result.solved
+                       else f"{result.depth} 步内无强制将杀")
+            if prefix:
+                if not result.solved:
+                    self.message.configure(text="该分支未验证通过，请重新求解")
+                    return
+                frames = prefix + frames[1:]
+                summary = f"该防守后还有 {result.mate_in} 步将杀"
+            else:
+                self.root_mate_in = result.mate_in
+            self.message.configure(text=summary)
+            self.stats.configure(text=f"{result.nodes:,} 个节点    ·    {seconds:.3f} 秒\n"
+                                      f"置换表复用 {result.tt_hits:,} 次")
+            self.display(frames)
+            if prefix:
+                self.jump(len(prefix)-1)
+
+    def display(self, frames):
+        self.frames = frames
+        self.line.delete(0, "end")
+        for frame in frames:
+            self.line.insert("end", "  " + frame.label)
+        self.jump(0)
+
+    def select(self, event):
+        selected = self.line.curselection()
+        if selected:
+            self.jump(selected[0])
+
+    def jump(self, index, auto=False):
+        if not auto:
+            self.pause()
+        if not self.frames:
+            return
+        self.index = max(0, min(index, len(self.frames)-1))
+        frame = self.frames[self.index]
+        pos, move = frame.position, frame.move
+        last = (move.from_square, move.to_square) if move else ()
+        alert = pos.king_square() if frame.state in (Status.CHECK, Status.CHECKMATE) else None
+        self.board.show(pos.board, last, alert)
+        who = "黑方" if pos.side else "白方"
+        self.turn.configure(text=f"{who}{STATES[frame.state]}   ·   {self.index}/{len(self.frames)-1}")
+        self.line.selection_clear(0, "end")
+        self.line.selection_set(self.index)
+        self.line.see(self.index)
+        self.update_replies()
+
+    def flip(self):
+        self.board.flipped = not self.board.flipped
+        self.board.draw()
+
+    def copy(self):
+        if self.frames:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(to_fen(self.frames[self.index].position))
+
+    def pause(self):
+        if self.timer is not None:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        self.play_button.configure(text="播放")
+
+    def toggle(self):
+        if self.timer is not None or len(self.frames) < 2:
+            self.pause()
+            return
+        if self.index == len(self.frames)-1:
+            self.jump(0)
+        self.play_button.configure(text="暂停")
+        self.timer = self.root.after(850, self.step)
+
+    def step(self):
+        self.timer = None
+        self.jump(self.index+1, auto=True)
+        if self.index < len(self.frames)-1:
+            self.timer = self.root.after(850, self.step)
+        else:
+            self.pause()
+
+    def edit(self):
+        from .editor import Editor
+        self.pause()
+        self.cancel()
+        pos = self.frames[self.index].position if self.frames else None
+        Editor(self.root, pos, self.apply_editor)
+
+    def apply_editor(self, fen):
+        self.fen.set(fen)
+        self.load()
+
+    def close(self):
+        self.pause()
+        self.root.after_cancel(self.poll_id)
+        self.jobs.close()
+        # Release the bound callback on Tk's thread before destroying the Tcl interpreter.
+        self.fen.trace_remove("write", self.fen_trace)
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    App(root)
+    root.mainloop()

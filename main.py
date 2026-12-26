@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """ChessMateSolver 命令行入口。
 
-当前进度（Stage 4）：
+子命令：
     show   解析 FEN、渲染棋盘、输出规范化 FEN 与 Zobrist 键
     moves  列出某局面的全部着法（伪合法，或加 --legal 只列合法着法并附 SAN）
     perft  统计着法树各层的节点数并计时——着法生成器的标准自检手段
-    solve  求解「N 步以内将杀」；N=1、2 已实现，N=3 待 Stage 5
+    solve  求解「N 步以内将杀」；支持 N=1..3
 
 记谱约定：着法**同时**给出 SAN（人类读的棋谱，如 `Nc3`、`Qg7#`）与 UCI（机器读的
 坐标串，如 `b1c3`）。SAN 便于人看，UCI 便于与测试夹具、外部引擎逐字对照，两者
@@ -19,12 +19,14 @@
     0  正常完成（包括「求解得出无解」——那是一个有效结论，不是错误）
     1  FEN 非法
     2  文件读取问题（找不到文件、文件里没有可用 FEN）
-    3  请求了当前无法完成的求解（例如 solve --moves 3，或 --moves 不是正整数）
+    3  请求了当前无法完成的求解（例如 solve --moves 4，或 --moves 不是正整数）
+    4  至少一个局面搜索超时且所有输入均可解析
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import time
 from pathlib import Path
@@ -48,13 +50,11 @@ from chessmate.movegen import generate_pseudo_legal_moves, perft  # noqa: E402
 from chessmate.notation import to_san, to_score  # noqa: E402
 from chessmate.position import PositionError  # noqa: E402
 from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # noqa: E402
-from chessmate.search import solve_mate  # noqa: E402
+from chessmate.search import SearchStopped, solve_mate  # noqa: E402
 
 _RULE_PRESETS = {"standard": DEFAULT_RULES, "full": FULL_RULES, "simple": SIMPLE_RULES}
 
-# 当前能求解的最大步数。Stage 5 引入置换表后提到 3；提高这个常数之前必须确认
-# mate-in-N 在最坏局面上的耗时可接受，否则只是把「尚未实现」换成「跑不完」。
-MAX_SOLVABLE_MOVES = 2
+MAX_SOLVABLE_MOVES = 3
 
 _STATUS_TEXT = {
     Status.ONGOING: "进行中（走子方有合法着法，未被将军）",
@@ -207,12 +207,10 @@ def cmd_perft(args: argparse.Namespace, stream) -> int:
         elapsed = time.perf_counter() - started
         rate = nodes / elapsed if elapsed > 0 else float("inf")
         print(f"{depth:>5} {nodes:>12} {elapsed:>10.4f} {rate:>14,.0f}", file=stream)
-    if args.legal:
-        print("注：本次统计的是**合法**节点数（已过滤送将着法；易位着法尚未生成）。",
-              file=stream)
-    else:
-        print("注：本次统计的是**伪合法**节点数（允许送将/吃王，且尚未生成易位着法）。",
-              file=stream)
+    mode = "合法" if args.legal else "伪合法"
+    filtering = "已过滤送将着法" if args.legal else "允许送将/吃王"
+    castling = "易位检查王经过的格子是否受攻击" if rules.castling else "易位已关闭"
+    print(f"注：本次统计的是**{mode}**节点数（{filtering}；{castling}）。", file=stream)
     return 0
 
 
@@ -223,16 +221,14 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
     给出一个只搜了浅层的结果。作业要求「不得编造测试结果」，这条同样适用于程序
     自己的输出：能力边界必须在输出里可见。
     """
+    if not math.isfinite(args.limit) or args.limit <= 0:
+        print("--limit 必须是有限正数", file=sys.stderr)
+        return EXIT_UNSUPPORTED
     if args.moves < 1:
         print(f"--moves 必须是正整数，收到 {args.moves}", file=sys.stderr)
         return EXIT_UNSUPPORTED
     if args.moves > MAX_SOLVABLE_MOVES:
-        print(f"[尚未实现] 求解 mate-in-{args.moves} 需要置换表与更强的走法排序。",
-              file=stream)
-        print(f"           当前能求解 --moves 1..{MAX_SOLVABLE_MOVES}"
-              "（negamax + Alpha-Beta + 迭代加深）；", file=stream)
-        print("           mate-in-3（深度 5 半着）计划在 Stage 5 引入 Zobrist "
-              "置换表后完成。", file=stream)
+        print(f"[尚未实现] 当前支持 1..{MAX_SOLVABLE_MOVES} 步", file=stream)
         return EXIT_UNSUPPORTED
 
     targets = collect_targets(args)
@@ -240,6 +236,7 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
         return 2
     rules: Rules = _RULE_PRESETS[args.rules]
 
+    timed_out = False
     failures = 0
     for index, (lineno, fen) in enumerate(targets):
         if index:
@@ -250,13 +247,17 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
         if position is None:
             failures += 1
             continue
-        solve_one(position, fen, rules, args, stream)
+        try:
+            solve_one(position, fen, rules, args, stream)
+        except SearchStopped as exc:
+            print(f"搜索超时，已完成 {exc.completed} 步搜索，目标深度结论未知。", file=stream)
+            timed_out = True
 
     if len(targets) > 1:
         print("-" * 40, file=stream)
         print(f"共 {len(targets)} 个局面，成功解析 {len(targets) - failures} 个，"
               f"失败 {failures} 个", file=stream)
-    return 1 if failures else 0
+    return 1 if failures else 4 if timed_out else 0
 
 
 def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream) -> None:
@@ -272,7 +273,7 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace, stream
         print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
 
     started = time.perf_counter()
-    result = solve_mate(position, args.moves, rules)
+    result = solve_mate(position, args.moves, rules, time_limit=args.limit)
     elapsed = time.perf_counter() - started
 
     if not result.solved:
@@ -315,7 +316,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="chessmatesolver",
         description="国际象棋「N 步以内将杀」求解器"
-                    "（Stage 4：negamax + Alpha-Beta + 迭代加深，可解 mate-in-2）",
+                    "（迭代加深与置换表，支持 1 到 3 步）",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
@@ -356,9 +357,8 @@ def build_parser() -> argparse.ArgumentParser:
         "solve", help=f"求解「N 步以内将杀」（当前支持 N=1..{MAX_SOLVABLE_MOVES}）")
     add_position_arguments(solve)
     add_rules_argument(solve)
-    solve.add_argument("--moves", type=int, default=1,
-                       help=f"限定将杀步数（默认 1）；当前支持 1..{MAX_SOLVABLE_MOVES}，"
-                            "mate-in-3 计划在 Stage 5 完成")
+    solve.add_argument("--moves", type=int, default=1, help="将杀步数 1..3")
+    solve.add_argument("--limit", type=float, default=30, help="每题秒数上限，默认 30")
     solve.add_argument("--board", action="store_true", help="渲染原始局面与将杀后的局面")
     solve.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")
     solve.add_argument("--time", action="store_true",

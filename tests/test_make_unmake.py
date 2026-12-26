@@ -244,10 +244,7 @@ class TestCastlingRights(unittest.TestCase):
 
 
 class TestCastlingExecution(unittest.TestCase):
-    """易位着法的*生成*推迟到 Stage 6，但 make/unmake 必须现在就能正确执行它。
-
-    这样 Stage 6 只需补一个着法生成分支，无需再改动状态机。
-    """
+    """四种易位着法都必须由 make/unmake 正确执行并完整还原。"""
 
     def setUp(self):
         self.white = parse_fen(fixtures.CASTLING_BOTH_SIDES)
