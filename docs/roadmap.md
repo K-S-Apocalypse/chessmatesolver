@@ -88,6 +88,7 @@ python main.py solve --moves 3 --rules full --time --fen "8/7k/8/4K3/8/8/8/3Q4 w
 
 - [x] 增加棋子坐标输入。54 个任务均通过 FEN 与坐标往返核对，保留易位权、过路兵格、计数与走子方。
 - [x] 按屏幕缩放调整窗口与棋盘边距，实测 200% 缩放下能同时显示完整主线和防守选单。留存[主线截图](images/solver.png)与[弱防守截图](images/defense.png)。
+- [x] 以 [7d94d1f](https://github.com/K-S-Apocalypse/chessmatesolver/tree/7d94d1fb83140306718929b2b39a58900a0908a0) 作为报告对应的代码快照。从该提交单独导出后复跑了 518 项测试和独立枚举。课程报告已留存[匿名 PDF](course_report.pdf)和 [Markdown 源稿](course_report.md)。
 - [ ] 课程材料在本地补入姓名、院系与本人贡献，核实课程提交版本和仓库访问权限。
 
 Windows EXE、便携压缩包、GitHub Release 和 Canvas 提交均未执行。
