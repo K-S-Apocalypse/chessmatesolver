@@ -88,8 +88,8 @@ python main.py solve --moves 3 --rules full --time --fen "8/7k/8/4K3/8/8/8/3Q4 w
 
 - [x] 增加棋子坐标输入。54 个任务均通过 FEN 与坐标往返核对，保留易位权、过路兵格、计数与走子方。
 - [x] 按屏幕缩放调整窗口与棋盘边距，实测 200% 缩放下能同时显示完整主线和防守选单。留存[主线截图](images/solver.png)与[弱防守截图](images/defense.png)。
-- [x] 以 [7d94d1f](https://github.com/K-S-Apocalypse/chessmatesolver/tree/7d94d1fb83140306718929b2b39a58900a0908a0) 作为报告对应的代码快照。从该提交单独导出后复跑了 518 项测试和独立枚举。课程报告已留存[匿名 PDF](course_report.pdf)和 [Markdown 源稿](course_report.md)。
-- [ ] 课程材料在本地补入姓名、院系与本人贡献，核实课程提交版本和仓库访问权限。
+- [x] 第四阶段快照 [7d94d1f](https://github.com/K-S-Apocalypse/chessmatesolver/tree/7d94d1fb83140306718929b2b39a58900a0908a0) 单独导出后复跑了 518 项测试和独立枚举。该阶段原报告留存在提交 `3b16bf6`。
+- [ ] 课程材料在本地补入姓名和院系，核实仓库访问权限。
 
 ### Windows 交付
 
@@ -105,4 +105,6 @@ python main.py solve --moves 3 --rules full --time --fen "8/7k/8/4K3/8/8/8/3Q4 w
 - [x] 支持[全部最短首着](images/first_moves.png)及回放切换。独立枚举核对 119 条主线。
 - [ ] 使用[试用记录表](usability.md)记录独立上机操作。
 
-没有发布 GitHub Release 或提交 Canvas。课程报告仍对应第四阶段代码快照。
+### 课程报告
+
+[PDF](course_report.pdf) 和 [Markdown 原稿](course_report.md) 对应[评阅代码 b21c527](https://github.com/K-S-Apocalypse/chessmatesolver/tree/b21c527d70a7227106e39cd273c0109d7f4cebaf)，包括搜索过程、全部首着、配置对比、难度校准和 539 项测试。姓名和院系留空。没有发布 GitHub Release 或提交 Canvas。

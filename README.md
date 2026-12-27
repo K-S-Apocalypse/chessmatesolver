@@ -5,6 +5,8 @@
 
 北京大学 2026 秋 CS101 课程大作业。
 
+[课程报告 PDF](docs/course_report.pdf) · [Markdown 原稿](docs/course_report.md) · [评阅代码 b21c527](https://github.com/K-S-Apocalypse/chessmatesolver/tree/b21c527d70a7227106e39cd273c0109d7f4cebaf)
+
 ---
 
 ## 快速演示
