@@ -1,9 +1,11 @@
 """Shared exercise catalog. Expected results apply to full rules only."""
 import csv
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-CATALOG = Path(__file__).resolve().parents[2] / "examples" / "puzzles.csv"
+_ROOT = Path(sys._MEIPASS) if hasattr(sys, "_MEIPASS") else Path(__file__).resolve().parents[2]
+CATALOG = _ROOT / "examples" / "puzzles.csv"
 
 
 @dataclass(frozen=True)

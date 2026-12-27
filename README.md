@@ -9,13 +9,13 @@
 
 ## 求解自己的题目
 
-在项目根目录运行 `python gui.py`。启动后直接进入自定义局面，默认 **3 步、`full` 规则、每题 30 秒**。
+Windows 单文件版双击 `ChessMateSolver.exe` 即可运行。源码版在项目根目录运行 `python gui.py`。启动后直接进入自定义局面，默认 **3 步、`full` 规则、每题 30 秒**。
 
 - **新建摆棋**打开空棋盘。选择棋子后左键放置，右键删除，指定白先或黑先，再点「应用局面」。点击「编辑局面」可以从当前显示的局面继续调整。
 - **FEN 输入**支持粘贴四至六段 FEN。按回车预览，或直接点「开始求解」。更改输入会清空旧棋谱、棋盘和统计。
 - **棋子坐标**在同一输入框填写 `Ke5 Qd1 | Kh7 | w`。竖线分隔白棋、黑棋、走子方，棋子之间用空格分隔。颜色由分组决定。K、Q、R、B、N、P 分别表示王、后、车、象、马、兵。走子方填 `w` 或 `b`。
 - **示例题库**按题目设置推荐步数。重新输入 FEN 或应用摆棋后，自动恢复进入题库前的自定义步数、规则和限时。设置在当前窗口内保留。
-- **整题难度**在找到将杀后自动显示。点击「评分依据」可查看六项得分及原因。自定义局面和示例题使用同一套规则。
+- **评估难度**默认关闭。打开后可点击「评分依据」查看六项得分及原因。关闭评分会保留棋谱和回放位置。
 - **搜索超时**后可在限时下拉框选择「不限时」，再点「开始求解」。随时可以点「停止」。超时和取消都表示目标深度的结果未知。若起始局面已被将杀或逼和，直接显示终局。
 
 易位权和过路兵格会改变合法着法。空棋盘默认这两项均为 `-`，题目另有指定时请填写。求解前会检查双方的王、底线兵、易位权和过路兵信息。[校验范围](docs/rules_scope.md)列出具体条件。
@@ -75,9 +75,22 @@ python main.py solve --difficulty --file examples/mate_in_two.fen --moves 2
 
 评分使用独立的搜索状态，求解节点数和耗时只统计主搜索。若评分超时，保留初估和已找到的将杀结论。求解超时、起始局面已终局或步数上限内无解时，均不给出分数。
 
+## Windows 单文件构建
+
+在 Windows x64、带 Tkinter 的 Python 3.13 环境中，从项目根目录执行以下 PowerShell 命令。只有构建时需要 PyInstaller。
+
+```powershell
+python -m pip install pyinstaller==6.22.3
+python -m PyInstaller --noconfirm ChessMateSolver.spec
+$test = Start-Process -FilePath .\dist\ChessMateSolver.exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+$test.ExitCode
+```
+
+生成的 `dist\ChessMateSolver.exe` 可单独复制，包含运行环境、54 道示例题和本地评分模型。自检成功返回 0。最终用户无需安装 Python、Stockfish 或开发依赖。仓库保留[构建配置](ChessMateSolver.spec)，构建产物不纳入源码版本控制。
+
 ## 当前进度
 
-已完成三种自定义输入、局面校验、求解结论复核和 54 项题库验证，EXE 打包仍暂停。
+已完成三种自定义输入、局面校验、求解结论复核、搜索优化、可选难度评估、界面升级和 Windows 单文件打包。
 详见[项目进度与规划](docs/roadmap.md)，其中列出了当前默认值、实测样例和各阶段验收条件。
 
 | 阶段 | 功能与状态 |
@@ -87,7 +100,7 @@ python main.py solve --difficulty --file examples/mate_in_two.fen --moves 2
 | Stage 6 | 易位、吃过路兵和四种升变，附[规则对照](docs/rules_scope.md) |
 | Stage 7 | 54 个任务的最短杀步核验和随机对局检查，见[验证报告](docs/test_report.md) |
 | Stage 8 | Tkinter 桌面端支持 FEN、摆棋、翻转、回放、复制当前 FEN 和防守分支 |
-| Stage 9（进行中） | 已统一自定义求解入口，核对了搜索结果和防守分支。已扩展题库并测量搜索性能，后续整理课程材料 |
+| Stage 9 | 自定义求解入口、54 项题库与防守核验、难度评估、新版桌面界面和单文件 EXE |
 
 ---
 
@@ -585,8 +598,8 @@ depth 1–4 的 **20 / 400 / 8902 / 197281** 与社区公布的合法 perft 表�
 
 ## 测试与结果
 
-Python 3.13.15 下，安装开发依赖并启用 Tkinter 测试后，**518 项全部通过**。
-复制到临时目录并禁用第三方包后，513 项通过，5 项可选测试跳过。
+Python 3.13.15 下，安装开发依赖并启用 Tkinter 测试后，**523 项全部通过**。
+禁用第三方包后，518 项通过，5 项可选测试跳过。
 随机对局检查了 1,000 个局面。54 个任务及其中的 [94 个防守分支](benchmarks/defenses.csv)在 `full` 下与 python-chess 独立枚举的结果一致。
 Stockfish 18 给出明确杀步的 46 题全部一致，其余 8 题未计入引擎一致率。
 复现命令与未判定样本见[验证报告](docs/test_report.md)。

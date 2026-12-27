@@ -1,5 +1,6 @@
 """Tk desktop client. All widget access stays on the event thread."""
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox
 
 from chessmate.difficulty import estimate_difficulty
@@ -387,7 +388,18 @@ class App:
         self.root.destroy()
 
 
-def main():
+def main(*, self_test=False):
     root = tk.Tk()
-    App(root)
-    root.mainloop()
+    if self_test:
+        root.withdraw()
+    if root.tk.call("tk", "windowingsystem") == "win32":
+        root.iconbitmap(default=str(Path(__file__).with_name("knight.ico")))
+    app = App(root)
+    if self_test:
+        from .self_test import check_installation
+        try:
+            check_installation(app)
+        finally:
+            app.close()
+    else:
+        root.mainloop()
