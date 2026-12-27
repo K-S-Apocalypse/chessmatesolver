@@ -12,7 +12,7 @@ from chessmate.move import Move
 from chessmate.notation import to_san
 from chessmate.position import Position
 from chessmate.puzzles import catalog
-from chessmate.search import solve_mate
+from chessmate.search import SearchStopped, solve_mate
 from chessmate.validation import load_position
 
 
@@ -58,9 +58,9 @@ def branch(frames, index, reply, rules, root_mate_in):
     return frames[:index+1] + [child], remaining
 
 
-def analyze(position, depth, rules, limit, stop):
+def analyze(position, depth, rules, limit, stop, trace=None):
     started = perf_counter()
-    result = solve_mate(position, depth, rules, time_limit=limit, cancel=stop)
+    result = solve_mate(position, depth, rules, time_limit=limit, cancel=stop, trace=trace)
     elapsed = perf_counter() - started
     frames = playback(position, result.moves, rules)
     if result.solved and frames[-1].state != Status.CHECKMATE:
@@ -82,10 +82,10 @@ class Jobs:
             self.future.cancel()
             self.future = None
 
-    def start(self, position, depth, rules, limit):
+    def start(self, position, depth, rules, limit, trace=None):
         self.discard()
         self.stop = Event()
-        self.future = self.pool.submit(analyze, position, depth, rules, limit, self.stop)
+        self.future = self.pool.submit(analyze, position, depth, rules, limit, self.stop, trace)
 
     def start_rating(self, position, result, rules, limit):
         self.discard()
@@ -96,3 +96,36 @@ class Jobs:
     def close(self):
         self.discard()
         self.pool.shutdown(wait=True)
+
+
+@dataclass(frozen=True)
+class Measurement:
+    label: str
+    seconds: float
+    nodes: int
+    hits: int | None  # None means timed out.
+
+
+def compare(position, result, rules, cancel, seconds=3):
+    """Same board, horizon, budget and clock for each independent run."""
+    rows = []
+    for name, prune, order, table, last in [
+        ("全宽搜索", False, False, False, False),
+        ("Alpha-Beta", True, False, False, False),
+        ("再加置换表", True, False, True, False),
+        ("再加将军排序", True, True, True, False),
+        ("再加末手筛选", True, True, True, True),
+    ]:
+        start = perf_counter()
+        try:
+            run = solve_mate(position, result.depth, rules, prune, order, use_table=table,
+                             filter_last_ply=last, time_limit=seconds, cancel=cancel)
+        except SearchStopped as exc:
+            if exc.reason != "timeout":
+                raise
+            rows.append(Measurement(name, perf_counter() - start, exc.nodes, None))
+        else:
+            if run.mate_in != result.mate_in:
+                raise ValueError(f"{name} 与原搜索结论不一致")
+            rows.append(Measurement(name, perf_counter() - start, run.nodes, run.tt_hits))
+    return rows

@@ -2,14 +2,15 @@
 
 ## 结果摘要
 
-Windows 单文件交付前在 Python 3.13.15 上复跑了单元测试。独立对照使用 python-chess 1.999（`chess` 模块 1.11.2）和 Stockfish 18。题库从 20 项扩展到 54 项，原有题号和结论保持不变。
+从 Git 单独导出源码，在 Windows 和 Python 3.13.15 上复跑了单元测试。独立对照使用 python-chess 1.999（`chess` 模块 1.11.2）和 Stockfish 18。题库从 20 项扩展到 54 项，原有题号和结论保持不变。
 
 | 检查 | 结果 | 检验内容 |
 | --- | --- | --- |
-| 启用 Tkinter 和开发依赖 | 523 项通过，0 跳过 | 核心、CLI、后台任务、桌面窗口和核验脚本 |
-| 禁用第三方包 | 518 项通过，5 项跳过 | 仅跳过依赖 python-chess 的分类和防守核验测试，窗口测试仍启用 |
+| 启用 Tkinter 和开发依赖 | 539 项通过，0 跳过 | 核心、CLI、后台任务、桌面窗口和核验脚本 |
+| 禁用第三方包 | 534 项通过，5 项跳过 | 仅跳过依赖 python-chess 的分类和防守核验测试，窗口测试仍启用 |
 | 评分回归 | 540/540 主线和评分相同 | 180 道留出题的预测逐项一致，详见[校准报告](difficulty_calibration.md) |
-| Windows 11 x64 单文件自检 | 退出码 0 | 在独立目录加载题库，求解第 20 题，开关评分，切换 Kh6 并回放至将杀，再用坐标输入复测 |
+| Windows 11 x64 单文件自检 | 退出码 0 | 独立目录加载题库，求解第 20 题，开关评分，切换 Kh6，坐标复测，检查搜索图表并切换首着 |
+| 全部最短首着 | 119 条主线，21 项有多个首着 | 54 个任务核对首着集合，有解时逐手回放并检查最强防守 |
 | 离线输出复跑 | 25/25 吻合 | 两份命令样例中的非计时输出，忽略换行格式和末尾空白 |
 | python-chess 随机对局 | 1,000 个局面通过 | 合法着法集合、将军状态、抽中着法的 SAN 和走前走后 FEN |
 | python-chess 独立枚举 | 54/54 一致 | 16 道一步杀，18 道两步杀，12 道三步杀，7 道限深无解，1 道起始逼和 |
@@ -20,13 +21,13 @@ Windows 单文件交付前在 Python 3.13.15 上复跑了单元测试。独立�
 
 ## 复现方法
 
-在项目根目录使用 PowerShell 执行。若没有桌面环境，省略设置 `CHESSMATE_TK_TEST` 的一行，九个窗口测试将跳过。
+在项目根目录使用 PowerShell 执行。若没有桌面环境，省略设置 `CHESSMATE_TK_TEST` 的一行，12 个窗口测试将跳过。
 
 ```powershell
 python -m pip install -r requirements-dev.txt
 $env:CHESSMATE_TK_TEST = "1"
 python -m unittest discover -s tests -t .
-python benchmarks/verify.py
+python benchmarks/verify.py --first-csv first-local.csv
 ```
 
 只运行核心和桌面程序不需要安装开发依赖。独立核验脚本依赖 python-chess，使用断言检查，不能以 `python -O` 运行。
@@ -34,12 +35,20 @@ python benchmarks/verify.py
 本次使用的命令如下。其他环境请将 `--stockfish` 后面的路径改为实际路径。
 
 ```powershell
-python benchmarks/verify.py --stockfish .venv/stockfish-18/stockfish/stockfish-windows-x86-64-sse41-popcnt.exe --csv verification-local.csv --defenses-csv defenses-local.csv
+python benchmarks/verify.py --stockfish .venv/stockfish-18/stockfish/stockfish-windows-x86-64-sse41-popcnt.exe --csv verification-local.csv --defenses-csv defenses-local.csv --first-csv first-local.csv
 ```
 
 原始结果见 [verification.csv](../benchmarks/verification.csv)。`none` 表示底层搜索未返回杀步，包含第 8 题的起始逼和。
 `engine_check` 分为一致、分歧、未判定、未启用四种状态。发现可比较的分歧或独立枚举结果不同，脚本返回非零退出码。
 若随机对局、主线合法性等检查失败或求解超时，脚本中止，不能把中断当成无解。
+
+### 多解与搜索过程
+
+[逐题首着集合](../benchmarks/first_moves.csv)按桌面题号排列。`firsts` 保留主线在前的展示顺序，`python_chess` 按 UCI 排序。独立枚举先核对最短步数，再对有解任务的每个合法首着检查全部防守，拒绝重复或遗漏。逐条回放时还检查进攻方能在剩余步数内取胜，防守方没有提前放走更短的解。第 20 题的三条首着为 `e5f6`、`d1g4`、`d1g1`。54 项中 25 项唯一首着，21 项多解，8 项无首着。
+
+在第 20 题用 `python main.py solve --pieces "Ke5 Qd1 | Kh7 | w" --analysis --all-first` 复测。三轮的访问量分别为 30、894、3,014，实际跳过候选的截断次数为 0、31、499。缓存共命中 769 次。图表使用相同的统计对象，比较组的额外搜索、全部首着枚举和评分均独立计时。[全题库回归](../tests/test_mate_three.py)逐题开启和关闭记录，核对求解结果、主线、节点数与缓存命中数，并重放本次采集的 448 个局部分支，检查路径与候选是否合法。窗口回归还验证了从较短的防守分支切换到另一完整首着、停止分析、修改输入和无解时的按钮状态。
+
+[评分专项测试](../tests/test_analysis.py)枚举 4 种候选的 15 个非空子集，每次取 4 个不同集合，给定 1 至 3 个名额。直接穷举与覆盖算法共比较 4,095 次。另在第 49 题的四个实际防守上替换后续取胜集合，验证防守变化分别得 0、5、10、15 分。540 题评分和 180 题留出预测均已重新计算并与原记录比较。
 
 ### 核验范围
 

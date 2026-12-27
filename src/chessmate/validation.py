@@ -3,7 +3,7 @@
 from .attack import is_in_check
 from .constants import (
     BLACK, CASTLING_ROOK_SQUARES, CHAR_TO_PIECE, EMPTY, KING, PAWN, PAWN_PUSH_DELTA, ROOK,
-    WHITE, WHITE_HOME_ROW, make_piece, parse_square_name, piece_type, square_name,
+    WHITE, WHITE_HOME_ROW, make_piece, parse_square_name, piece_type, side_of, square_name,
 )
 from .fen import CASTLE_BIT_TO_CHAR, parse_fen, to_fen
 from .position import Position, PositionError
@@ -48,6 +48,13 @@ def load_position(fen: str) -> Position:
         for col, piece in enumerate(pos.board[row]):
             if piece_type(piece) == PAWN:
                 raise PositionError(f"底线 {square_name(row, col)} 不能有未升变的兵。")
+
+    pieces = [p for rank in pos.board for p in rank if p != EMPTY]
+    for side, color in ((WHITE, "白"), (BLACK, "黑")):
+        if pieces.count(make_piece(side, PAWN)) > 8:
+            raise PositionError(f"{color}方不能有超过 8 个兵。")
+        if sum(side_of(p) == side for p in pieces) > 16:
+            raise PositionError(f"{color}方不能有超过 16 枚棋子。")
 
     if is_in_check(pos, pos.them()):
         king = square_name(*pos.king_square(pos.them()))

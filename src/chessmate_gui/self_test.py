@@ -40,3 +40,20 @@ def check_installation(app):
     wait()
     if app.root_mate_in != 3 or app.frames[-1].state != Status.CHECKMATE:
         raise RuntimeError("坐标输入求解失败")
+    app.analysis_button.invoke()
+    dialog = app.analysis
+    if [row.depth for row in app.trace.rounds] != [1, 3, 5] or not dialog.tree.find_all():
+        raise RuntimeError("搜索过程不可用")
+    dialog.buttons["first"].invoke()
+    deadline = monotonic() + 35
+    while dialog.future is not None:
+        if monotonic() > deadline:
+            raise TimeoutError("首着分析未结束")
+        app.root.update()
+        sleep(.01)
+    if {line[0].to_uci() for line in app.first_lines} != {"e5f6", "d1g1", "d1g4"}:
+        raise RuntimeError("第 20 题首着集合不一致")
+    dialog.table.selection_set("1")
+    dialog.action.invoke()
+    if app.frames[1].move != app.first_lines[1][0] or app.frames[-1].state != Status.CHECKMATE:
+        raise RuntimeError("切换首着未得到将杀主线")

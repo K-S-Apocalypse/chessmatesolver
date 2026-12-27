@@ -104,6 +104,8 @@ def build(app, root, scale, rules, unlimited):
     app.turn.pack(side="left")
     for title, action in (("编辑局面", app.edit), ("翻转", app.flip), ("复制 FEN", app.copy)):
         button(tools, title, action).pack(side="right", padx=(px(5), 0))
+    app.analysis_button = button(tools, "搜索分析", app.open_analysis)
+    app.analysis_button.pack(side="right", padx=(px(5), 0))
 
     controls = tk.Frame(left, bg=WHITE)
     controls.pack(side="bottom", pady=(px(4), px(12)))
@@ -168,7 +170,8 @@ def build(app, root, scale, rules, unlimited):
     title = tk.Frame(moves, bg=WHITE)
     title.pack(fill="x")
     label(title, "主线棋谱", 12, INK, True).pack(side="left")
-    label(title, "点击着法回放", 9, MUTED).pack(side="right")
+    app.first_button = button(title, "全部首着", lambda: app.open_analysis("first"))
+    app.first_button.pack(side="right")
     reply_row = tk.Frame(moves, bg=WHITE)
     reply_row.pack(side="bottom", fill="x")
     label(reply_row, "防守分支", 10, INK, True).pack(side="left", padx=(0, px(12)))

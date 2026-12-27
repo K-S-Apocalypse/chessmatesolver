@@ -62,7 +62,7 @@ from __future__ import annotations
 
 from math import isfinite
 from typing import TYPE_CHECKING
-from time import monotonic
+from time import monotonic, perf_counter
 from threading import Event
 
 from .attack import is_in_check
@@ -71,6 +71,7 @@ from .legal import (generate_legal_checks, generate_legal_moves, generate_legal_
 from .move import Move
 from .rules import DEFAULT_RULES, Rules
 from .solver import MateResult
+from .trace import SearchTrace
 
 if TYPE_CHECKING:
     from .position import Position
@@ -162,6 +163,7 @@ class MateSearch:
         self.completed = 0
         self.deadline = None
         self.cancel = None
+        self.trace: SearchTrace | None = None
 
     def legal_moves(self, position: "Position") -> list[Move]:
         """当前走子方的合法着法，按开关决定是否重排。"""
@@ -242,7 +244,10 @@ class MateSearch:
                 return alpha
 
         best = -INF
-        for move in moves:
+        trace = self.trace
+        for tried, move in enumerate(moves, 1):
+            if trace and trace.recording:
+                trace.path[ply] = move
             undo = position.make_move(move)
             score = -self.negamax(position, depth - 1, -beta, -alpha, ply + 1)
             position.unmake_move(undo)
@@ -252,7 +257,13 @@ class MateSearch:
                 if score > alpha:
                     alpha = score
                 if alpha >= beta:
+                    if trace and tried < len(moves):
+                        # Count cuts that actually skip siblings, not cache hits.
+                        trace.current.cutoffs += 1
+                        trace.current.skipped += len(moves) - tried
                     break       # beta 截断：本节点已经不可能比对手的既有选择更好
+        if trace and trace.recording:
+            trace.visit(ply, moves, tried, alpha, beta)
         return best
 
     def extract_line(
@@ -311,6 +322,7 @@ def solve_mate(
     cancel: Event | None = None,
     use_table: bool | None = None,
     filter_last_ply: bool = True,
+    trace: SearchTrace | None = None,
 ) -> MateResult:
     """用迭代加深求解「当前走子方能否在 max_moves 步以内将杀」。
 
@@ -331,6 +343,9 @@ def solve_mate(
     position = position.copy()
     searcher.use_table = (max_moves >= 3 and use_pruning) if use_table is None else use_table
     searcher.cancel = cancel
+    searcher.trace = trace
+    if trace is not None:
+        trace.rounds.clear()
     if time_limit is not None:
         if not isfinite(time_limit) or time_limit < 0:
             raise ValueError("time_limit 必须是非负有限秒数")
@@ -339,10 +354,21 @@ def solve_mate(
         # 仅在第三轮及更深搜索启用，保留一、两步实验的完整节点计数。
         searcher.filter_last_ply = filter_last_ply and use_pruning and moves_needed >= 3
         depth = moves_needed_to_plies(moves_needed)
+        if trace is not None:
+            started = perf_counter()
+            trace.start(depth)
         score = searcher.negamax(position, depth, -INF, INF, 0)
-        if score >= MATE_SCORE - depth:
+        solved = score >= MATE_SCORE - depth
+        if trace is not None:
+            trace.recording = False
+            before_replay = searcher.nodes
+        if solved:
             line: list[Move] = []
             searcher.extract_line(position, depth, score, line, 0)
+        if trace is not None:
+            trace.finish(searcher.nodes, searcher.hits, searcher.nodes - before_replay,
+                         perf_counter() - started, solved)
+        if solved:
             return MateResult(
                 side=side,
                 depth=moves_needed,

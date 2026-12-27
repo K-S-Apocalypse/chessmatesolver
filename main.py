@@ -11,16 +11,14 @@
 坐标串，如 `b1c3`）。SAN 便于人看，UCI 便于与测试夹具、外部引擎逐字对照，两者
 缺一不可，因此不做成开关。
 
-**界面层的接缝**：本文件只负责「解析参数 → 调用 chessmate 包 → 把返回的字符串
-打印到 stream」。全部计算与文本生成都在 `chessmate` 包内完成且**不含任何 I/O**，
-因此换成图形界面时，需要重写的只有本文件里的 print 语句，核心逻辑一行都不用动。
+本文件解析参数、读取批量输入并输出结果。搜索与棋规逻辑由两个入口共享。
 
 退出码约定（写在这里而不是散落在各函数里，便于测试与脚本化调用）：
     0  正常完成（包括「求解得出无解」——那是一个有效结论，不是错误）
     1  FEN 非法或求解局面存在明显矛盾
     2  文件读取问题（找不到文件、文件里没有可用 FEN）
     3  请求了当前无法完成的求解（例如 solve --moves 4，或 --moves 不是正整数）
-    4  至少一个局面搜索超时且所有输入均可解析
+    4  至少一个局面求解或首着枚举超时且所有输入均可解析
     130  用户按 Ctrl+C 中断求解
 """
 
@@ -55,6 +53,7 @@ from chessmate.rules import DEFAULT_RULES, FULL_RULES, SIMPLE_RULES, Rules  # no
 from chessmate.search import SearchStopped, solve_mate  # noqa: E402
 from chessmate.solver import MateResult  # noqa: E402
 from chessmate.validation import load_pieces, load_position  # noqa: E402
+from chessmate import SearchTrace, shortest_lines  # noqa: E402
 
 _RULE_PRESETS = {"standard": DEFAULT_RULES, "full": FULL_RULES, "simple": SIMPLE_RULES}
 
@@ -129,10 +128,10 @@ def collect_targets(args: argparse.Namespace) -> list[tuple[int, str]] | None:
     return targets
 
 
-def parse_or_report(fen: str, stream, *, for_solve: bool = False):
-    """仅在求解时执行局面一致性检查，保留其他命令对合成夹具的支持。"""
+def parse_or_report(fen: str, stream, *, strict: bool = False):
+    """求解和合法着法使用一致校验。伪合法实验仍支持合成局面。"""
     try:
-        return load_position(fen) if for_solve else parse_fen(fen)
+        return load_position(fen) if strict else parse_fen(fen)
     except (FenError, PositionError) as exc:
         print(f"[非法 FEN] {fen}\n  -> {exc}", file=stream)
         return None
@@ -180,7 +179,7 @@ def cmd_moves(args: argparse.Namespace, stream) -> int:
             print("-" * 40, file=stream)
         if lineno:
             print(f"# 第 {lineno} 行", file=stream)
-        position = parse_or_report(fen, stream)
+        position = parse_or_report(fen, stream, strict=args.legal)
         if position is None:
             failures += 1
             continue
@@ -200,8 +199,8 @@ def cmd_moves(args: argparse.Namespace, stream) -> int:
 
 
 def cmd_perft(args: argparse.Namespace, stream) -> int:
-    fen = args.fen or START_FEN
-    position = parse_or_report(fen, stream)
+    fen = START_FEN if args.fen is None else args.fen
+    position = parse_or_report(fen, stream, strict=args.legal)
     if position is None:
         return 1
     rules: Rules = _RULE_PRESETS[args.rules]
@@ -262,7 +261,7 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
                 print(f"[非法棋子坐标] {fen}\n  -> {exc}", file=stream)
                 position = None
         else:
-            position = parse_or_report(fen, stream, for_solve=True)
+            position = parse_or_report(fen, stream, strict=True)
         if position is None:
             print(f"未搜索   : 上限 {args.moves} 步（规则集 {args.rules}）", file=stream)
             failures += 1
@@ -279,6 +278,18 @@ def cmd_solve(args: argparse.Namespace, stream) -> int:
         except KeyboardInterrupt:
             print("搜索已取消，目标深度结论未知。", file=stream)
             return 130
+        if args.all_first and solution is not None:
+            try:
+                lines = shortest_lines(position, solution[0], rules, time_limit=args.limit)
+                print(f"最短首着 : 共 {len(lines)} 种，每种展示一条最强防守主线", file=stream)
+                for line in lines:
+                    print(f"  {line[0].to_uci()}  {to_score(position, line, rules)}", file=stream)
+            except SearchStopped:
+                print("首着分析超时，未确定全部首着，原求解结论仍有效。", file=stream)
+                timed_out = True
+            except KeyboardInterrupt:
+                print("首着分析已取消，原求解结论仍有效。", file=stream)
+                return 130
         if args.difficulty:
             if solution is None:
                 print("练习难度 : 暂无法评分", file=stream)
@@ -319,8 +330,15 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace,
         return
 
     started = time.perf_counter()
-    result = solve_mate(position, args.moves, rules, time_limit=args.limit)
+    trace = SearchTrace() if args.analysis else None
+    result = solve_mate(position, args.moves, rules, time_limit=args.limit, trace=trace)
     elapsed = time.perf_counter() - started
+    if trace:
+        print("搜索分析 : 各轮含主线重建，截断仅计实际跳过后续候选的次数", file=stream)
+        for row in trace.rounds:
+            print(f"  {row.depth} 半着  节点 {row.nodes}  截断 {row.cutoffs}  "
+                  f"跳过 {row.skipped}  缓存命中 {row.hits}  重建节点 {row.replay_nodes}"
+                  + (f"  {row.seconds*1000:.2f} ms" if args.time else ""), file=stream)
 
     if not result.solved:
         print(f"结论     : {who}在 {args.moves} 步以内无法将杀", file=stream)
@@ -414,6 +432,8 @@ def build_parser() -> argparse.ArgumentParser:
     budget.add_argument("--no-limit", dest="limit", action="store_const", const=None,
                         help="不限时，仍按步数上限搜索。按 Ctrl+C 取消")
     solve.add_argument("--board", action="store_true", help="渲染原始局面与将杀后的局面")
+    solve.add_argument("--analysis", action="store_true", help="逐轮输出节点、剪枝和缓存统计")
+    solve.add_argument("--all-first", action="store_true", help="列出全部最短首着及主线，另用一份相同限时")
     solve.add_argument("--difficulty", action="store_true",
                        help="显示难度、星级和各项依据。full 规则下额外估计 Lichess 题目分，共用每题限时")
     solve.add_argument("--unicode", action="store_true", help="配合 --board 使用 Unicode 渲染")

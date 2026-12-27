@@ -9,6 +9,7 @@ from chessmate.legal import Status
 from chessmate.puzzles import catalog
 from chessmate.rules import FULL_RULES, STANDARD_RULES, SIMPLE_RULES
 from chessmate.search import SearchStopped
+from chessmate.trace import SearchTrace
 from chessmate.validation import load_pieces
 from .board import PAPER
 from .layout import build
@@ -36,6 +37,8 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.option_add("*Font", "{Microsoft YaHei UI} 10")
         self.jobs = Jobs()
+        self.analysis = None
+        self.root_result = None
         self.scoring = False
         self.difficulty_enabled = tk.BooleanVar(root, value=False)
         self.rating_source = None
@@ -92,6 +95,13 @@ class App:
             self.message.configure(text="输入已更改，按回车加载或直接开始求解。")
 
     def clear_position(self):
+        if self.analysis:
+            self.analysis.close()
+        self.root_result = None
+        self.trace = None
+        self.first_lines = ()
+        self.measurements = []
+        self.first_button.configure(text="全部首着")
         self.cancel()
         self.pause()
         self.scope.pack_forget()
@@ -132,6 +142,9 @@ class App:
         return True
 
     def busy(self, value):
+        self.analysis_button.configure(state="normal" if self.root_result and not value else "disabled")
+        self.first_button.configure(state="normal" if self.root_result and self.root_result.solved
+                                    and not value else "disabled")
         if not value:
             self.rating_toggle.state(["!disabled"])
         self.go.configure(state="disabled" if value else "normal")
@@ -211,12 +224,33 @@ class App:
         self.stats.configure(text="")
         self.message.configure(text="正在计算防守分支…" if defense else "正在搜索…")
         seconds = None if self.limit.get() == UNLIMITED else int(self.limit.get())
-        self.jobs.start(position, depth, self.active_rules, seconds)
+        if defense is None:
+            self.trace = SearchTrace()
+        self.jobs.start(position, depth, self.active_rules, seconds,
+                        self.trace if defense is None else None)
         self.update_replies()
 
     def solve(self):
         if self.load():
             self.start_search(self.frames[0].position, int(self.depth.get()))
+
+    def open_analysis(self, page="search"):
+        if not self.root_result or self.jobs.future is not None:
+            return
+        from .analysis import Analysis
+        self.pause()
+        self.analysis = Analysis(self, page)
+
+    def choose_first(self, line):
+        """Switch the replay only. The original proof, rating and trace stay fixed."""
+        frames = playback(self.frames[0].position, line, self.active_rules)
+        if frames[-1].state != Status.CHECKMATE:
+            raise ValueError("首着主线未以将杀结束")
+        self.display(frames)
+        self.jump(1)
+        self.message.configure(text=f"{self.root_mate_in} 步强制将杀 · {len(self.first_lines)} 种首着")
+        self.show_scope(int(self.depth.get()))
+        self.stats.configure(text=self.root_stats)
 
     def vary(self, event=None):
         move = self.options[self.reply.get()]
@@ -292,10 +326,14 @@ class App:
                 summary = f"该防守后还有 {result.mate_in} 步将杀"
             else:
                 self.root_mate_in = result.mate_in
+                self.root_result = result
+                self.busy(False)
             self.message.configure(text=summary)
             self.stats.configure(text=f"{result.nodes:,} 个节点    ·    {seconds:.3f} 秒\n"
                                       f"置换表复用 {result.tt_hits:,} 次")
             self.display(frames)
+            if not prefix:
+                self.root_stats = self.stats.cget("text")
             if prefix:
                 self.jump(len(prefix)-1)
             elif result.solved:
@@ -380,6 +418,8 @@ class App:
         self.load()
 
     def close(self):
+        if self.analysis:
+            self.analysis.close()
         self.pause()
         self.root.after_cancel(self.poll_id)
         self.jobs.close()

@@ -16,6 +16,7 @@ from .position import Position
 from .rules import DEFAULT_RULES, FULL_RULES, Rules
 from .search import MateSearch, SearchStopped
 from .solver import MateResult
+from .variations import winning_moves
 
 
 @dataclass(frozen=True)
@@ -97,20 +98,6 @@ def _special_moves(line: tuple[Move, ...]) -> Factor:
     return Factor("特殊战术", 10 if special else 0, 10, detail)
 
 
-def _winning_moves(position: Position, candidates: list[Move], moves_left: int,
-                   search: MateSearch) -> set[Move]:
-    """逐一判断候选着法能否在剩余预算内强制将杀，包括提前将杀。"""
-    winners = set()
-    for move in candidates:
-        child = position.copy()
-        child.make_move(move)
-        # 已走了一手，接下来轮到防守方。只问其得分是否为负，
-        # 因此用 [-1, 0] 窗口即可。逼和与限深未杀均得 0。
-        if search.negamax(child, 2 * (moves_left - 1), -1, 0, ply=1) < 0:
-            winners.add(move)
-    return winners
-
-
 def _can_cover(responses: list[set[Move]], slots: int, search: MateSearch) -> bool:
     """每个集合代表一种防守后仍能取胜的进攻着法。最多只需判定 1、2、3 手覆盖。"""
     search.check_stop()
@@ -140,7 +127,7 @@ def _defenses(position: Position, first: Move, mate_in: int, search: MateSearch)
         child = after.copy()
         child.make_move(reply)
         candidates = generate_legal_moves(child, search.rules)
-        options = _winning_moves(child, candidates, mate_in - 1, search)
+        options = winning_moves(child, candidates, mate_in - 1, search)
         if not options:
             raise ValueError("主线首着无法应对所有防守，请核对局面和规则")
         responses.append(options)
@@ -208,7 +195,7 @@ def estimate_difficulty(
         search.check_stop()
         # 主线已证明首着有效。其余着法只搜到实际最短杀步，避免把慢解算作等长解。
         others = [move for move in candidates if move != first]
-        winning = 1 + len(_winning_moves(pos, others, mate_in, search))
+        winning = 1 + len(winning_moves(pos, others, mate_in, search))
         defenses = _defenses(pos, first, mate_in, search)
         rating = Difficulty(known + (_uniqueness(len(candidates), winning), defenses))
         # The training corpus uses standard chess with all four promotions.

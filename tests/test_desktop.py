@@ -139,6 +139,93 @@ class TestWindow(unittest.TestCase):
         app.fen.set("bad")
         self.assertIsNone(app.rating_source)
 
+    def wait_for_analysis(self, dialog):
+        end = time.monotonic() + 10
+        while dialog.future and time.monotonic() < end:
+            self.app.root.update()
+            time.sleep(.01)
+        self.assertIsNone(dialog.future)
+
+    def test_search_chart_and_first_move_replay(self):
+        app = self.app
+        app.fen.set(BRANCH_FEN)
+        app.rating_toggle.invoke()
+        app.solve()
+        self.wait_for_result(app)
+        original = app.rating
+        app.analysis_button.invoke()
+        d = app.analysis
+        self.assertEqual(d.row.depth, 5)
+        self.assertTrue(d.chart.find_all())
+        d.select_round(0)
+        self.assertEqual(d.row.depth, 1)
+        self.assertTrue(d.tree.find_all())
+        d.select_round(1)
+        d.sample(1)
+        d.buttons["first"].invoke()
+        self.wait_for_analysis(d)
+        self.assertEqual(len(d.table.get_children()), 3)
+        d.table.selection_set("1")
+        d.action.invoke()
+        self.assertIsNone(app.analysis)
+        self.assertEqual(app.index, 1)
+        self.assertEqual(app.frames[1].move, app.first_lines[1][0])
+        self.assertEqual(app.frames[-1].state, Status.CHECKMATE)
+        self.assertIs(app.rating, original)
+        app.first_button.invoke()
+        self.assertIsNone(app.analysis.future)
+        app.analysis.table.selection_set("0")
+        app.analysis.apply()
+        app.reply.set("Kh6")
+        app.vary()
+        self.wait_for_result(app)
+        self.assertEqual(len(app.frames), 4)
+        app.first_button.invoke()
+        app.analysis.table.selection_set("2")
+        app.analysis.apply()
+        self.assertEqual(len(app.frames), 6)
+        self.assertEqual(app.frames[1].move, app.first_lines[2][0])
+        app.fen.set("bad")
+        self.assertFalse(app.first_lines)
+        self.assertIsNone(app.trace)
+        self.assertTrue(app.analysis_button.instate(["disabled"]))
+
+    def test_stop_optional_tasks_and_clear_after_change(self):
+        app = self.app
+        app.fen.set(BRANCH_FEN)
+        app.solve()
+        self.wait_for_result(app)
+        frames = app.frames
+        app.first_button.invoke()
+        d = app.analysis
+        d.action.invoke()
+        self.assertIsNone(d.future)
+        self.assertFalse(app.first_lines)
+        self.assertIs(app.frames, frames)
+        d.buttons["compare"].invoke()
+        d.action.invoke()
+        app.fen.set("bad")
+        self.assertIsNone(app.analysis)
+        self.assertIsNone(d.future)
+        self.assertFalse(app.measurements)
+        self.assertFalse(app.frames)
+
+    def test_compare_unsolved(self):
+        app = self.app
+        app.fen.set(BRANCH_FEN)
+        app.depth.set("1")
+        app.solve()
+        self.wait_for_result(app)
+        self.assertTrue(app.first_button.instate(["disabled"]))
+        app.analysis_button.invoke()
+        d = app.analysis
+        self.assertTrue(d.buttons["first"].instate(["disabled"]))
+        d.buttons["compare"].invoke()
+        d.action.invoke()
+        self.wait_for_analysis(d)
+        self.assertEqual(len(app.measurements), 5)
+        d.close()
+
     def test_window_switch_defenses(self):
         app = self.app
         app.fen.set(BRANCH_FEN)

@@ -12,7 +12,7 @@ import chess.engine
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from chessmate import (FULL_RULES, SIMPLE_RULES, STANDARD_RULES, SearchStopped, generate_legal_moves,
-                       is_in_check, parse_fen, solve_mate, to_fen, to_san)
+                       is_in_check, parse_fen, shortest_lines, solve_mate, to_fen, to_san)
 from chessmate.puzzles import catalog
 from chessmate.legal import generate_legal_checks
 
@@ -112,7 +112,35 @@ def check_defenses(number, board, line, rows, prefix=()):
         check_defenses(number, child, continuation, rows, path + (defense,))
 
 
-def verify_puzzles(engine=None, defense_rows=None):
+def check_firsts(number, board, pos, result):
+    """Test every legal first move with the independent AND/OR oracle."""
+    expected = set()
+    if result.solved:
+        for move in board.legal_moves:
+            child = board.copy(stack=False)
+            child.push(move)
+            if forced(child, board.turn, 2 * result.mate_in - 2):
+                expected.add(move.uci())
+    lines = shortest_lines(pos, result, FULL_RULES, time_limit=30)
+    actual = [line[0].to_uci() for line in lines]
+    assert len(actual) == len(expected) and set(actual) == expected, (number, actual, expected)
+    for line in lines:
+        replay = board.copy(stack=False)
+        # Each defender must stretch the game to the root's shortest horizon.
+        assert len(line) == 2 * result.mate_in - 1
+        for i, move in enumerate(line):
+            replay.push_uci(move.to_uci())
+            remaining = len(line) - i - 1
+            if i % 2 == 0:
+                assert forced(replay, board.turn, remaining), (number, line, i)
+            else:
+                assert not forced(replay, board.turn, remaining - 1), (number, line, i)
+        assert replay.is_checkmate(), (number, line)
+    return {"id": number, "mate_in": result.mate_in or "none", "count": len(lines),
+            "firsts": " ".join(actual), "python_chess": " ".join(sorted(expected))}
+
+
+def verify_puzzles(engine=None, defense_rows=None, first_rows=None):
     if defense_rows is None:
         defense_rows = []
     for number, puzzle in enumerate(catalog(), 1):
@@ -130,6 +158,8 @@ def verify_puzzles(engine=None, defense_rows=None):
             except SearchStopped as exc:
                 raise RuntimeError((number, fen, name, limit, exc.reason, exc.completed)) from exc
         result = results["full"]
+        if first_rows is not None:
+            first_rows.append(check_firsts(number, board, pos, result))
         score, comparison = engine_check(engine, board, limit, result.mate_in)
         try:
             check_line(board.copy(), pos, result, fen)
@@ -179,6 +209,7 @@ def main():
     parser.add_argument("--stockfish", metavar="PATH", help="optional UCI executable")
     parser.add_argument("--csv", type=Path, help="write per-puzzle results")
     parser.add_argument("--defenses-csv", type=Path, help="write per-defense results")
+    parser.add_argument("--first-csv", type=Path, help="verify every shortest first move and write results")
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("Run without -O to enable assertions")
@@ -190,11 +221,15 @@ def main():
             engine.configure({"Threads": 1, "Hash": 16})
             print(engine.id["name"], "nodes per position:", ENGINE_NODES)
         defenses = []
-        rows = list(verify_puzzles(engine, defenses))
+        firsts = [] if args.first_csv else None
+        rows = list(verify_puzzles(engine, defenses, firsts))
     if not rows:
         raise RuntimeError("No puzzles found")
     print("Defense branches checked:", len(defenses))
-    for path, data in [(args.csv, rows), (args.defenses_csv, defenses)]:
+    if firsts is not None:
+        print("Shortest lines:", sum(row["count"] for row in firsts),
+              "multiple winning keys:", sum(row["count"] > 1 for row in firsts))
+    for path, data in [(args.csv, rows), (args.defenses_csv, defenses), (args.first_csv, firsts)]:
         if not path or not data:
             continue
         with path.open("w", encoding="utf-8", newline="") as file:

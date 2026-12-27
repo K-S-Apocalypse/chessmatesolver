@@ -64,6 +64,8 @@ class TestSolveInput(unittest.TestCase):
             (fixtures.STALEMATE_TRAP_MATE2, "底线 e1"),
             (fixtures.ONLY_STALEMATE, "底线 h8"),
             ("4k3/8/8/8/8/8/4R3/K7 w - - 0 1", "非走子方"),
+            ("7k/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1", "超过 8 个兵"),
+            ("rnbqkbnr/pppppppp/n7/8/8/8/8/K7 w - - 0 1", "超过 16 枚棋子"),
             ("4k3/8/8/8/8/8/8/4K3 w K - 0 1", "h1"),
             ("r3k3/8/8/8/8/8/8/R2K4 w Q - 0 1", "e1"),
             ("4k2R/8/8/8/8/8/8/4K3 b k - 0 1", "h8"),

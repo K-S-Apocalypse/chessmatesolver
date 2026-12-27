@@ -55,6 +55,8 @@ from .search import (
 )
 from .solver import MateResult, solve_mate_in_one
 from .difficulty import Difficulty, estimate_difficulty
+from .trace import SearchTrace
+from .variations import shortest_lines
 
 __version__ = "0.5.0"
 
@@ -107,6 +109,8 @@ __all__ = [
     "moves_needed_to_plies",
     "order_moves",
     "solve_mate",
+    "SearchTrace",
+    "shortest_lines",
     "Difficulty",
     "estimate_difficulty",
     "DEFAULT_RULES",

@@ -3,11 +3,12 @@ import unittest
 from threading import Event
 from unittest.mock import patch
 
-from chessmate import (FULL_RULES, START_FEN, SearchStopped, generate_legal_moves,
+from chessmate import (FULL_RULES, START_FEN, SearchStopped, SearchTrace, generate_legal_moves,
                        is_checkmate, parse_fen, solve_mate, to_fen)
 from chessmate.puzzles import catalog
 from chessmate.legal import generate_legal_checks, generate_legal_moves_with_check
 from chessmate.rules import SIMPLE_RULES, STANDARD_RULES
+from chessmate.validation import load_position
 from tests.test_cli import run, run_capture_stderr
 
 THREE = "7k/8/8/4K3/8/8/8/Q7 w - - 0 1"
@@ -15,6 +16,28 @@ NONE = "7k/8/8/8/3K4/8/8/Q7 w - - 0 1"
 
 
 class TestMateThree(unittest.TestCase):
+    def test_catalog_trace_preserves_solutions_and_samples_legal_branches(self):
+        for puzzle in catalog():
+            with self.subTest(title=puzzle.title):
+                pos = load_position(puzzle.fen)
+                trace = SearchTrace()
+                result = solve_mate(pos, puzzle.limit, FULL_RULES, trace=trace)
+                self.assertEqual(result, solve_mate(pos, puzzle.limit, FULL_RULES))
+                self.assertEqual(result.nodes, sum(row.nodes for row in trace.rounds))
+                self.assertEqual(result.tt_hits, sum(row.hits for row in trace.rounds))
+                for row in trace.rounds:
+                    self.assertLessEqual(len(row.samples), 8)
+                    self.assertGreaterEqual(row.skipped, row.cutoffs)
+                    for sample in row.samples:
+                        board = pos.copy()
+                        for move in sample.path:
+                            self.assertIn(move, generate_legal_moves(board, FULL_RULES))
+                            board.make_move(move)
+                        legal = generate_legal_moves(board, FULL_RULES)
+                        self.assertTrue(set(sample.moves) <= set(legal))
+                        if sample.skipped:
+                            self.assertGreaterEqual(sample.alpha, sample.beta)
+
     def test_check_candidates_match_complete_generation(self):
         # 包括闪将、双将、易位、吃过路兵、升变以及被将时只能静着解将。
         positions = [p.fen for p in catalog()] + [
