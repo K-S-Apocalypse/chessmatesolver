@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+import weakref
 from pathlib import Path
 from unittest.mock import patch
 
@@ -383,6 +384,23 @@ class TestWindow(unittest.TestCase):
         self.assertIn("3 步 · full", app.scope.cget("text"))
         self.assertIsNone(app.jobs.future)
         self.assertFalse(any(any(row) for row in app.board.cells))
+
+    def test_editor_releases_variables_on_close(self):
+        """变量留到搜索线程里回收，会与关闭程序时的等待互相卡死。"""
+        from chessmate_gui.editor import Editor
+
+        gc.disable()
+        self.addCleanup(gc.enable)
+        for close in ("commit", "destroy"):
+            with self.subTest(close=close):
+                self.app.fen.set(BRANCH_FEN)
+                self.app.load()
+                self.app.edit()
+                editor = next(x for x in self.app.root.winfo_children() if isinstance(x, Editor))
+                variables = [weakref.ref(v) for v in (editor.piece, editor.side, *editor.fields)]
+                getattr(editor, close)()
+                self.assertFalse(editor.winfo_exists())
+                self.assertEqual([ref() for ref in variables], [None] * 6)
 
     def test_window(self):
         from chessmate_gui.editor import Editor

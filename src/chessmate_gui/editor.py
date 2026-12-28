@@ -84,3 +84,10 @@ class Editor(tk.Toplevel):
             return
         self.publish(to_fen(pos))
         self.destroy()
+
+    def destroy(self):
+        # 窗口有循环引用。变量若留给垃圾回收，可能在搜索线程里析构并等待主线程，
+        # 而关闭程序时主线程正等搜索线程结束，双方互等。这里当场释放。
+        self.piece = self.side = None
+        self.fields = []
+        super().destroy()
