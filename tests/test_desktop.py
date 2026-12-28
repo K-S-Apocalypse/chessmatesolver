@@ -363,6 +363,17 @@ class TestWindow(unittest.TestCase):
         self.assertIn("2 步内无强制将杀", app.message.cget("text"))
         self.assertEqual(app.scope.cget("text"), "整题上限 2 步 · standard · 5 秒")
 
+    def test_reduced_rules_ask_for_full_check(self):
+        app = self.app
+        for index, moves, warned in ((1, 2, True), (0, 3, False)):
+            app.rules.current(index)
+            app.fen.set(fixtures.UNDERPROMOTION_DEFENSE)
+            app.solve()
+            self.wait_for_result(app)
+            self.assertEqual(app.root_mate_in, moves)
+            self.assertIn(f"{moves} 步强制将杀", app.message.cget("text"))
+            self.assertEqual("复核" in app.message.cget("text"), warned)
+
     def test_invalid_input_clears_old_result_immediately(self):
         app = self.app
         app.library_box.current(0)

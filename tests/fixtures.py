@@ -179,6 +179,9 @@ UNDERPROMOTION_MATE2 = "8/4P3/8/K7/7k/8/6Q1/2p5 w - - 0 1"
 # 1.c8=R! 逼出 1...Ka6（b6/b7 被 Rb1 控制）2.Ra8#。
 UNDERPROMOTION_MATE2_B = "8/k1P5/8/8/3K4/8/8/1R2p3 w - - 0 1"
 
+# 防守方的低升变：1.Bf6 之后只有 1...c1=N+ 能拖延，standard 报两步，full 是三步。
+UNDERPROMOTION_DEFENSE = "6k1/6B1/8/6N1/8/1K6/2pp4/7R w - - 0 1"
+
 # 两步以内无解的复杂中局：Kiwipete。用来量测剪枝收益（见 tests/test_search.py）
 KIWIPETE_MATE_SEARCH = KIWIPETE
 

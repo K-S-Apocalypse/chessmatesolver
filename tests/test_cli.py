@@ -439,6 +439,16 @@ class TestSolve(unittest.TestCase):
         self.assertIn("将杀着法 : 1. e8=R Kh5 2. Rh8#", full)
         self.assertIn("UCI: e7e8r h4h5 e8h8", full)
 
+    def test_reduced_rules_warn_that_defenses_are_missing(self):
+        """standard 不计黑方 1... c1=N+，把三步杀报成两步，必须提示复核。"""
+        args = ["solve", "--fen", fixtures.UNDERPROMOTION_DEFENSE, "--rules"]
+        _, standard = run(args + ["standard"])
+        self.assertIn("2 步内将杀", standard)
+        self.assertIn("请用 --rules full 复核", standard)
+        _, full = run(args + ["full"])
+        self.assertIn("3 步内将杀", full)
+        self.assertNotIn("复核", full)
+
     def test_time_flag_is_off_by_default_so_output_is_reproducible(self):
         """examples/solve_output.txt 要能逐字节复现，因此耗时默认不打印。"""
         _, plain = run(["solve", "--moves", "2", "--fen", fixtures.LADDER_MATE2])

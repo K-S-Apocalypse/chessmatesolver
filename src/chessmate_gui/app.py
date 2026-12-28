@@ -217,6 +217,10 @@ class App:
         self.scope.pack(anchor="w")
         self.scope.configure(text=f"{target}上限 {depth} 步 · {rules} · {budget}")
 
+    def mate_text(self, text):
+        # 简化规则也会漏掉防守方的走法，此时的将杀在完整规则下未必成立。
+        return text if self.active_rules == FULL_RULES else text + "\n简化规则下的结论，请用 full 复核"
+
     def start_search(self, position, depth, defense=None):
         self.busy(True)
         self.rating_toggle.state(["disabled"])
@@ -248,7 +252,8 @@ class App:
             raise ValueError("首着主线未以将杀结束")
         self.display(frames)
         self.jump(1)
-        self.message.configure(text=f"{self.root_mate_in} 步强制将杀 · {len(self.first_lines)} 种首着")
+        self.message.configure(text=self.mate_text(
+            f"{self.root_mate_in} 步强制将杀 · {len(self.first_lines)} 种首着"))
         self.show_scope(int(self.depth.get()))
         self.stats.configure(text=self.root_stats)
 
@@ -328,7 +333,7 @@ class App:
                 self.root_mate_in = result.mate_in
                 self.root_result = result
                 self.busy(False)
-            self.message.configure(text=summary)
+            self.message.configure(text=self.mate_text(summary) if result.solved else summary)
             self.stats.configure(text=f"{result.nodes:,} 个节点    ·    {seconds:.3f} 秒\n"
                                       f"置换表复用 {result.tt_hits:,} 次")
             self.display(frames)
