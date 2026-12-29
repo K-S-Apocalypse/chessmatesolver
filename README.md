@@ -5,13 +5,17 @@
 
 北京大学 2026 秋 CS101 课程大作业。
 
-[课程报告 PDF](docs/course_report.pdf) · [Markdown 原稿](docs/course_report.md) · [评阅代码 b21c527](https://github.com/K-S-Apocalypse/chessmatesolver/tree/b21c527d70a7227106e39cd273c0109d7f4cebaf)
+[下载 Windows x64 单文件版](https://github.com/K-S-Apocalypse/chessmatesolver/releases/latest/download/ChessMateSolver.exe) · [发布说明与 SHA-256](https://github.com/K-S-Apocalypse/chessmatesolver/releases/latest) · [查看 CI 结果](https://github.com/K-S-Apocalypse/chessmatesolver/actions/workflows/ci.yml)
+
+[课程报告 PDF](docs/course_report.pdf) · [Markdown 原稿](docs/course_report.md) · [报告对应代码 b21c527](https://github.com/K-S-Apocalypse/chessmatesolver/tree/b21c527d70a7227106e39cd273c0109d7f4cebaf) · [原提交快照 cs101-final](https://github.com/K-S-Apocalypse/chessmatesolver/tree/cs101-final)
 
 ---
 
 ## 快速演示
 
-在项目根目录运行，要求 Python 3.10+。桌面端还需要 Tkinter。
+Windows x64 用户可直接双击下载的 `ChessMateSolver.exe`，无需安装 Python。可在下载目录用 PowerShell 执行 `Get-FileHash .\ChessMateSolver.exe -Algorithm SHA256`，与发布页的校验值核对。
+
+从源码运行需要 Python 3.10+，桌面端还需要 Tkinter。在项目根目录执行以下命令。
 
 ```bash
 python gui.py
@@ -53,7 +57,7 @@ python main.py solve --pieces "Ke5 Qd1 | Kh7 | w" --all-first --analysis --time
 
 ## 求解自己的题目
 
-Windows 单文件版双击 `ChessMateSolver.exe` 即可运行。源码版在项目根目录运行 `python gui.py`。启动后直接进入自定义局面，默认 **3 步、`full` 规则、每题 30 秒**。
+桌面端启动后直接进入自定义局面，默认 **3 步、`full` 规则、每题 30 秒**。
 
 - **新建摆棋**打开空棋盘。选择棋子后左键放置，右键删除，指定白先或黑先，再点「应用局面」。点击「编辑局面」可以从当前显示的局面继续调整。
 - **FEN 输入**支持粘贴四至六段 FEN。按回车预览，或直接点「开始求解」。更改输入会清空旧棋谱、棋盘和统计。
@@ -112,6 +116,8 @@ python main.py solve --difficulty --file examples/mate_in_two.fen --moves 2
 评分使用独立的搜索状态，求解节点数和耗时只统计主搜索。若评分超时，保留初估和已找到的将杀结论。求解超时、起始局面已终局或步数上限内无解时，均不给出分数。
 
 ## 测试与复现
+
+[GitHub Actions](.github/workflows/ci.yml) 在推送到 main 和提交 PR 时运行 Linux（Python 3.10）及 Windows（Python 3.13）测试。两端均启用 Tk，Windows 还会构建单文件版并执行 `--self-test`。下文的两组大规模压力测试可单独运行。
 
 在项目根目录运行。核心功能仅依赖标准库，独立核验需要开发依赖。无图形环境可省略设置窗口测试变量的命令。
 

@@ -69,7 +69,7 @@ python main.py solve --no-limit --fen "8/7k/8/4K3/8/8/8/3Q4 w - - 0 1"
 
 ### 运行测试
 
-核心测试只需标准库。未安装 python-chess 时跳过引擎报告分类和独立分支核验测试，窗口测试需要显式启用。
+核心测试只需标准库。未安装 python-chess 时会跳过引擎报告分类、独立分支核验和三步杀专项样本检查。窗口测试需显式启用，在 PowerShell 中设置 `$env:CHESSMATE_TK_TEST = "1"`，或在 Linux 下运行 `CHESSMATE_TK_TEST=1 xvfb-run -a python -m unittest discover -s tests -t .`。
 
 ```bash
 # 方式一：标准库，无需安装
@@ -109,7 +109,7 @@ Zobrist  : 0xa248c62354a7e7b7
 $ python main.py moves --fen "8/P6k/8/8/8/8/7K/8 w - - 0 1" --rules full
 输入 FEN : 8/P6k/8/8/8/8/7K/8 w - - 0 1
 伪合法着法 9 个（规则集 full）:
-  a7a8q a7a8r a7a8b a7a8n h2g3 h2h3 h2g2 h2h1 h2h1
+  a7a8q a7a8r a7a8b a7a8n h2g3 h2h3 h2g2 h2g1 h2h1
 
 $ python main.py moves --fen "8/8/8/8/k2Pp2Q/8/8/3K4 b - d3 0 1" --legal
 输入 FEN : 8/8/8/8/k2Pp2Q/8/8/3K4 b - d3 0 1
@@ -249,7 +249,7 @@ depth 1–4 的 **20 / 400 / 8902 / 197281** 与社区公布的合法 perft 表�
 | :--- | :--- |
 | `test_analysis.py` | 截断样本、首着集合、限时、配置对比、合法输入和防守覆盖计分 |
 | `test_constants.py` | 棋子编码的位运算性质、坐标往返、方向表合法性、字符表双射 |
-| `test_fen.py` | 往返一致性、逐格核对、**24 类非法输入**的报错质量 |
+| `test_fen.py` | 往返一致性、逐格核对、连续空格数字、超长计数与进位边界 |
 | `test_position.py` | 相等性语义（四项状态决定判等、计数不决定）、拷贝独立性、底层修改器与哈希同步 |
 | `test_zobrist.py` | 增量键 == 全量重算键、对易位权/过路兵/走子方的敏感性、原语自逆性 |
 | `test_move.py` | UCI 记谱往返、易位表示为王的移动、排序键的确定性 |
@@ -264,8 +264,10 @@ depth 1–4 的 **20 / 400 / 8902 / 197281** 与社区公布的合法 perft 表�
 | `test_notation.py` | SAN 的每种记法各钉一个已探测的答案（棋子字母、兵推/兵吃/吃过路兵、升变与低升变、三档消歧、`+`/`#` 后缀、易位、PGN 回合号）；**逼和不加后缀**（并断言走完确实逼和，保证测的是真逼和）；记谱不改动局面（FEN 与 Zobrist 键前后比对）；**结构性对拍**：每个夹具的每个合法着法都断言 SAN 的落点 == `move.to_square`、首字母 == 出发格上的棋子、含 `x` 当且仅当吃子，且 **SAN 在合法着法列表上是单射**（这正是消歧规则要保证的性质） |
 | `test_cli.py` | 四个子命令的退出码与关键输出；`--rules` / `--legal` / `--time` 开关对输出的可见影响；`--moves 4` 返回 3 并说明原因；两步杀主线逐半着打印；**SAN 与 UCI 双写**（两者都必须出现）；`moves --legal` 才给 SAN 行；非法 FEN / 缺失文件 / 空文件的错误路径；批量求解不因单个坏输入中断；stdout 与 stderr 的分工 |
 | `test_mate_three.py` | 三步杀、双方先手、置换表、超时和取消 |
+| `test_mate_three_campaign.py` | 1,000 道专项样本的来源与特殊首着、镜像去重、排除短杀和简化规则下的防守 |
+| `test_rating_switch.py` | CLI 按需评分、无解时不评分和停止后保留初估 |
 | `test_validation.py` | 共享校验、易位和过路兵边界、混合批量输入与编码错误 |
-| `test_desktop.py` | 自定义设置与题库隔离、摆棋和 FEN 求解一致性、旧结果清理、题库、特殊着法、后台任务、窗口操作、长短防守分支反复切换 |
+| `test_desktop.py` | 自定义设置与题库隔离、摆棋和 FEN 求解一致性、旧结果清理、简化规则提示、关闭窗口时释放 Tk 变量和取消后台任务、长短防守分支切换 |
 | `test_verify.py` | 引擎评分视角、未判定与分歧的分类、等长防守和较弱防守的核验，可选安装 python-chess |
 
 **已覆盖的边界与异常情况**
@@ -328,6 +330,8 @@ depth 1–4 的 **20 / 400 / 8902 / 197281** 与社区公布的合法 perft 表�
 
 ```text
 chessmatesolver/
+├── .github/workflows/ci.yml  Linux 和 Windows 回归测试、Windows 单文件构建与自检
+├── ChessMateSolver.spec      PyInstaller 构建配置
 ├── src/chessmate/          核心包（纯逻辑，无第三方依赖、无图形界面）
 │   ├── constants.py        棋子编码、坐标约定、方向表、易位几何表
 │   ├── rules.py            规则集开关（三档预设）

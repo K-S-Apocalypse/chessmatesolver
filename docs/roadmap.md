@@ -33,7 +33,8 @@
 
 - **核心求解**已支持合法走法、将杀和逼和、迭代加深、Negamax、Alpha-Beta 剪枝、走法排序及置换表。见[搜索实现](../src/chessmate/search.py)。
 - **桌面交互**已支持后台搜索、停止、逐手回放、翻转棋盘和选择防守分支。已修复先选弱防守、再切回最强防守时少搜一步的问题。
-- **测试**在本轮启用 Tkinter 后复跑了 539 项，全部通过。[验证报告](test_report.md)另记录了 1,000 个随机局面的合法走法等检查，以及 54 个任务的独立杀步核验。随机局面检查不等同于 1,000 道三步题测试。
+- **测试**在 Windows 上启用 Tkinter 和开发依赖后通过 557 项。[验证报告](test_report.md)分别记录了 1,000 个随机对局局面的走法核验、1,000 个混合局面的压力测试和 1,000 道恰好三步杀的专项验证。
+- **评阅后修复**合并了 [PR #1](https://github.com/K-S-Apocalypse/chessmatesolver/pull/1) 和 [PR #2](https://github.com/K-S-Apocalypse/chessmatesolver/pull/2)。摆棋窗口在主线程释放 Tk 变量。简化规则仍同时限制双方，遇到[防守方升马或吃过路兵](rules_scope.md#简化规则对防守的影响)时应以默认的 `full` 复核。
 - **外部对照**在 54 个任务中，`full` 与 python-chess 独立枚举结果全部一致。Stockfish 18 给出可比较杀步的 46 项全部一致，另 8 项未判定。见[逐题结果](../benchmarks/verification.csv)。
 
 [桌面题库](../examples/puzzles.csv)含 54 个任务，涉及 52 个不同 FEN。上限为三步的 17 个任务中，12 个恰需三步，2 个有更短的解，3 个在限深内无解。
@@ -89,7 +90,6 @@ python main.py solve --moves 3 --rules full --time --fen "8/7k/8/4K3/8/8/8/3Q4 w
 - [x] 增加棋子坐标输入。54 个任务均通过 FEN 与坐标往返核对，保留易位权、过路兵格、计数与走子方。
 - [x] 按屏幕缩放调整窗口与棋盘边距，实测 200% 缩放下能同时显示完整主线和防守选单。留存[主线截图](images/solver.png)与[弱防守截图](images/defense.png)。
 - [x] 第四阶段快照 [7d94d1f](https://github.com/K-S-Apocalypse/chessmatesolver/tree/7d94d1fb83140306718929b2b39a58900a0908a0) 单独导出后复跑了 518 项测试和独立枚举。该阶段原报告留存在提交 `3b16bf6`。
-- [ ] 课程材料在本地补入姓名和院系，核实仓库访问权限。
 
 ### Windows 交付
 
@@ -97,6 +97,7 @@ python main.py solve --moves 3 --rules full --time --fen "8/7k/8/4K3/8/8/8/3Q4 w
 - [x] `58904e8` 和 `c099bee` 合入难度评估与校准。评分默认关闭，开启后可独立停止。
 - [x] `b448553` 更新桌面布局、棋盘和摆棋界面。见[新版主线](images/desktop.png)与[防守切换](images/variation.png)。
 - [x] 使用 PyInstaller 构建 Windows x64 独立 EXE，从仅含可执行文件的目录完成自检。详见[复现方法](../README.md#Windows-单文件构建)。
+- [x] 增加 [Linux 与 Windows 持续集成](../.github/workflows/ci.yml)。Windows 用户可从 [GitHub Releases](https://github.com/K-S-Apocalypse/chessmatesolver/releases/latest) 下载单文件版并核对 SHA-256。
 
 ### 搜索分析与多解
 
@@ -107,4 +108,4 @@ python main.py solve --moves 3 --rules full --time --fen "8/7k/8/4K3/8/8/8/3Q4 w
 
 ### 课程报告
 
-[PDF](course_report.pdf) 和 [Markdown 原稿](course_report.md) 对应[评阅代码 b21c527](https://github.com/K-S-Apocalypse/chessmatesolver/tree/b21c527d70a7227106e39cd273c0109d7f4cebaf)，包括搜索过程、全部首着、配置对比、难度校准和 539 项测试。姓名和院系留空。没有发布 GitHub Release 或提交 Canvas。
+[PDF](course_report.pdf) 和 [Markdown 原稿](course_report.md) 对应[评阅代码 b21c527](https://github.com/K-S-Apocalypse/chessmatesolver/tree/b21c527d70a7227106e39cd273c0109d7f4cebaf)，随 [cs101-final](https://github.com/K-S-Apocalypse/chessmatesolver/tree/cs101-final) 留档。原报告中的 539 项测试为当时的结果。公开稿保留空白署名栏，当前版本的验证数据见[验证报告](test_report.md)。

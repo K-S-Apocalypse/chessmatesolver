@@ -2,7 +2,9 @@
 
 ## 结果摘要
 
-在 Windows 和 Python 3.13.15 上复测了当前源码、桌面自检和命令样例，并用 python-chess（`chess` 模块 1.11.2）独立核对题库。下表的评分回归、单文件版和 Stockfish 18 数据沿用课程评阅版本的测试记录。
+在 Windows 和 Python 3.13.15 上复测了当前源码、桌面自检和命令样例，并用 python-chess（`chess` 模块 1.11.2）独立核对题库。用 PyInstaller 6.22.3 重新构建 Windows x64 单文件版，在仅含 EXE 的目录执行 `--self-test`。下表的评分回归和 Stockfish 18 数据沿用课程评阅版本的测试记录。
+
+[CI 运行记录](https://github.com/K-S-Apocalypse/chessmatesolver/actions/workflows/ci.yml)列出每次提交的跨平台回归结果。Linux 使用 Xvfb 提供虚拟显示，Windows 额外执行[单文件构建和自检](../README.md#Windows-单文件构建)。下列大规模随机测试单独运行。
 
 | 检查 | 结果 | 检验内容 |
 | --- | --- | --- |

@@ -1,6 +1,8 @@
 # 本轮 AI 协作记录
 
-使用工具为 OpenAI Codex。以下记录只涵盖可核对的操作。
+## 课程评阅后的修订
+
+GMyhf 提交了[摆棋窗口关闭修复](https://github.com/K-S-Apocalypse/chessmatesolver/pull/1)和[简化规则提示](https://github.com/K-S-Apocalypse/chessmatesolver/pull/2)。作者决定合并两项修改，要求扩大复杂局面与特殊规则测试，并补齐持续集成和 Windows 发布。Dot 协助复核关窗问题和吃过路兵反例。OpenAI Codex 协助修复相邻问题、生成和核验三步杀样本、编写 CI、打包及更新文档。复测方法见[验证报告](test_report.md)。
 
 ## 搜索图表和多解首着
 
