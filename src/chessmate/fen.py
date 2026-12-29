@@ -25,6 +25,7 @@ FEN 是国际象棋局面的标准文本表示，一行六段、空格分隔：
 
 from __future__ import annotations
 
+import sys
 from typing import Optional
 
 from .constants import (
@@ -126,9 +127,13 @@ def _parse_board(field: str) -> list[list[int]]:
     for row_index, row_text in enumerate(rows):
         if not row_text:
             raise FenError(f"第 {RANKS[row_index]} 横线的描述为空")
+        if len(row_text) > BOARD_SIZE:
+            raise FenError(f"第 {RANKS[row_index]} 横线的描述超过 {BOARD_SIZE} 格")
         cells: list[int] = []
-        for ch in row_text:
+        for index, ch in enumerate(row_text):
             if ch in "12345678":
+                if index and row_text[index - 1] in "12345678":
+                    raise FenError(f"第 {RANKS[row_index]} 横线含连续数字，请合并相邻空格")
                 cells.extend([EMPTY] * int(ch))
             elif ch in CHAR_TO_PIECE:
                 cells.append(CHAR_TO_PIECE[ch])
@@ -189,6 +194,10 @@ def _parse_ep_square(field: str, side: int) -> Optional[tuple[int, int]]:
 
 
 def _parse_counter(field: str, label: str, minimum: int) -> int:
+    # 为搜索中的计数进位预留一位，避免合法输入在生成后续 FEN 时超出解释器转换上限。
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    if len(field) >= min(limit or 4300, 4300):
+        raise FenError(f"{label}段数字过长，请检查输入。")
     # isascii() 是为了排除 '²'、'٩' 这类 isdigit() 为真但语义不符的 Unicode 数字
     if not (field.isascii() and field.isdigit()):
         raise FenError(f"{label}段应为非负整数，实际 {field!r}")

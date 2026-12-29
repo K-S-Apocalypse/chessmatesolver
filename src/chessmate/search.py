@@ -249,8 +249,10 @@ class MateSearch:
             if trace and trace.recording:
                 trace.path[ply] = move
             undo = position.make_move(move)
-            score = -self.negamax(position, depth - 1, -beta, -alpha, ply + 1)
-            position.unmake_move(undo)
+            try:
+                score = -self.negamax(position, depth - 1, -beta, -alpha, ply + 1)
+            finally:
+                position.unmake_move(undo)
             if score > best:
                 best = score
             if self.use_pruning:
@@ -298,16 +300,17 @@ class MateSearch:
             return
         for move in self.legal_moves(position):
             undo = position.make_move(move)
-            child_score = self.negamax(position, depth - 1, -INF, INF, ply + 1)
-            position.unmake_move(undo)
-            if -child_score != expected:
-                continue
-            line.append(move)
-            undo = position.make_move(move)
-            # child_score == -(MATE_SCORE - (ply+1)) 意味着对手已被将杀，主线到此结束
-            if child_score > ply + 1 - MATE_SCORE:
-                self.extract_line(position, depth - 1, child_score, line, ply + 1)
-            position.unmake_move(undo)
+            try:
+                child_score = self.negamax(position, depth - 1, -INF, INF, ply + 1)
+                if -child_score != expected:
+                    continue
+                # 完整重建后才追加，取消或超时不应向调用方泄露半条主线。
+                suffix = [move]
+                if child_score > ply + 1 - MATE_SCORE:
+                    self.extract_line(position, depth - 1, child_score, suffix, ply + 1)
+                line.extend(suffix)
+            finally:
+                position.unmake_move(undo)
             return
 
 
@@ -357,10 +360,14 @@ def solve_mate(
         if trace is not None:
             started = perf_counter()
             trace.start(depth)
-        score = searcher.negamax(position, depth, -INF, INF, 0)
+        try:
+            score = searcher.negamax(position, depth, -INF, INF, 0)
+        finally:
+            if trace is not None:
+                trace.recording = False
+                trace.path.clear()
         solved = score >= MATE_SCORE - depth
         if trace is not None:
-            trace.recording = False
             before_replay = searcher.nodes
         if solved:
             line: list[Move] = []

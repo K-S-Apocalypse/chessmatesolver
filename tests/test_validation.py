@@ -113,6 +113,21 @@ class TestSolveInput(unittest.TestCase):
         self.assertIn("1. Rb7 Kg8 2. Ra8#", output)
         self.assertIn("失败 1 个", output)
 
+    def test_batch_survives_extreme_counters_and_malformed_ranks(self):
+        base = fixtures.BLACK_BACK_RANK_MATE1.rsplit(" ", 2)[0]
+        huge = "9" * 4300
+        cases = [f"{base} {huge} 1", f"{base} 0 {huge}", "7k/44/8/8/8/8/8/K7 w - - 0 1",
+                 fixtures.BLACK_BACK_RANK_MATE1]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mixed.fen"
+            path.write_text("\n".join(cases), encoding="utf-8")
+            code, output = run(["solve", "--file", str(path)])
+        self.assertEqual(code, 1)
+        self.assertEqual(output.count("数字过长"), 2)
+        self.assertIn("连续数字", output)
+        self.assertIn("1... Ra1#", output)
+        self.assertIn("失败 3 个", output)
+
     def test_file_encoding_error_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.fen"

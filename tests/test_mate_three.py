@@ -3,11 +3,12 @@ import unittest
 from threading import Event
 from unittest.mock import patch
 
-from chessmate import (FULL_RULES, START_FEN, SearchStopped, SearchTrace, generate_legal_moves,
-                       is_checkmate, parse_fen, solve_mate, to_fen)
+from chessmate import (BLACK, WHITE, FULL_RULES, START_FEN, MateSearch, SearchStopped, SearchTrace,
+                       generate_legal_moves, is_checkmate, parse_fen, solve_mate, to_fen)
 from chessmate.puzzles import catalog
 from chessmate.legal import generate_legal_checks, generate_legal_moves_with_check
 from chessmate.rules import SIMPLE_RULES, STANDARD_RULES
+from chessmate.search import INF, MATE_SCORE
 from chessmate.validation import load_position
 from tests.test_cli import run, run_capture_stderr
 
@@ -97,14 +98,45 @@ class TestMateThree(unittest.TestCase):
                 self.assertEqual((full.mate_in, full.moves), (filtered.mate_in, filtered.moves))
                 self.assertLess(filtered.nodes, full.nodes)
 
+    def test_interrupted_search_and_replay_restore_caller_state(self):
+        for replay in (False, True):
+            pos = parse_fen(THREE)
+            before = to_fen(pos), pos.key, pos.king_square(WHITE), pos.king_square(BLACK)
+            search = MateSearch(FULL_RULES)
+            search.cancel = Event()
+            line = []
+            # Interrupt a nested call while the caller's position has pending moves.
+            with patch.object(search.cancel, "is_set", side_effect=[False, False, True]):
+                with self.assertRaises(SearchStopped):
+                    if replay:
+                        search.extract_line(pos, 5, MATE_SCORE - 5, line)
+                    else:
+                        search.negamax(pos, 5, -INF, INF, 0)
+            self.assertEqual((to_fen(pos), pos.key, pos.king_square(WHITE), pos.king_square(BLACK)), before)
+            self.assertFalse(line)
+
+    def test_replay_timeout_does_not_publish_partial_line(self):
+        pos = parse_fen(THREE)
+        search = MateSearch(FULL_RULES)
+        line = []
+        # The first candidate matches the expected score. Its continuation times out.
+        with patch.object(search, "negamax", side_effect=[5 - MATE_SCORE, SearchStopped("timeout", 2, 1)]):
+            with self.assertRaises(SearchStopped):
+                search.extract_line(pos, 5, MATE_SCORE - 5, line)
+        self.assertFalse(line)
+        self.assertEqual(to_fen(pos), THREE)
+
     def test_timeout_during_second_iteration(self):
         pos = parse_fen(START_FEN)
         key = pos.key
         first = solve_mate(pos, 1)
         # Deadline initialization, entire first iteration and two nodes of the second.
+        trace = SearchTrace()
         with patch("chessmate.search.monotonic", side_effect=[0]*(first.nodes+3)+[2]):
             with self.assertRaises(SearchStopped) as ctx:
-                solve_mate(pos, 3, time_limit=1)
+                solve_mate(pos, 3, time_limit=1, trace=trace)
+        self.assertFalse(trace.recording)
+        self.assertEqual([r.depth for r in trace.rounds], [1])
         self.assertEqual(ctx.exception.completed, 1)
         self.assertEqual(ctx.exception.reason, "timeout")
         self.assertEqual((to_fen(pos), pos.key), (START_FEN, key))

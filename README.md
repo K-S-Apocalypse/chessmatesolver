@@ -122,7 +122,9 @@ python -m unittest discover -s tests -t .
 python benchmarks/verify.py --first-csv first-local.csv
 ```
 
-Windows、Python 3.13.15 下启用 Tk 测试后 548 项通过。禁用第三方包时 543 项通过，另有 5 项跳过。随机对局核对 1,000 个局面，54 项任务、94 个防守分支均与 python-chess 一致。21 项有多个最短首着，合计检查 [119 条首着主线](benchmarks/first_moves.csv)。此前用 Stockfish 18 核验时，46 项可比较杀步一致，8 项未判定。
+Windows、Python 3.13.15 下启用 Tk 测试后 552 项通过。禁用第三方包时 547 项通过，另有 5 项跳过。随机对局核对 1,000 个局面，54 项任务、94 个防守分支均与 python-chess 一致。21 项有多个最短首着，合计检查 [119 条首着主线](benchmarks/first_moves.csv)。此前用 Stockfish 18 核验时，46 项可比较杀步一致，8 项未判定。
+
+在项目根目录运行 `python -m benchmarks.robustness` 可单独复测随机残局、FEN 变异、中断恢复和黑白镜像。[鲁棒性测试记录](docs/test_report.md#鲁棒性测试)列出样本分布、随机种子和复现参数。
 
 `solve`、`moves --legal` 与 `perft --legal` 共用局面检查。例如 `4k3/8/8/8/8/8/4R3/K7 w - - 0 1` 中非走子方已受将，三个命令都会拒绝。伪合法实验仍能读入合成局面。超时和取消表示目标深度结论未知。
 

@@ -6,6 +6,7 @@
   3. 非法输入的报错质量——作业评分明确要求覆盖异常输入，且报错信息要能定位问题。
 """
 
+import sys
 import unittest
 
 from chessmate.constants import (
@@ -24,6 +25,7 @@ from chessmate.constants import (
     WHITE_ROOK,
 )
 from chessmate.fen import START_FEN, FenError, parse_fen, to_fen
+from chessmate.legal import generate_legal_moves
 from chessmate.position import Position, PositionError
 from tests import fixtures
 
@@ -143,6 +145,17 @@ class TestEnPassant(unittest.TestCase):
 
 
 class TestCounters(unittest.TestCase):
+    def test_counter_has_room_to_increment_and_serialize(self):
+        limit = min(4300, getattr(sys, "get_int_max_str_digits", lambda: 0)() or 4300)
+        base = "7k/8/8/8/8/8/8/K7 b - - "
+        large = "9" * limit
+        for counters in (large + " 1", "0 " + large):
+            with self.assertRaisesRegex(FenError, "过长"):
+                parse_fen(base + counters)
+        pos = parse_fen(base + large[1:] + " " + large[1:])
+        pos.make_move(generate_legal_moves(pos)[0])
+        self.assertEqual(to_fen(pos).split()[-2:], ["1" + "0" * (limit - 1)] * 2)
+
     def test_counters_are_parsed(self):
         position = parse_fen(fixtures.WHITE_EP_AVAILABLE)
         self.assertEqual(position.halfmove, 0)
@@ -158,6 +171,7 @@ class TestInvalidFen(unittest.TestCase):
     """每条形如 (非法 FEN, 报错信息中应出现的关键词)。"""
 
     CASES = (
+        ("7k/44/8/8/8/8/8/K7 w - - 0 1", "连续数字"),
         ("", "为空"),
         ("   ", "为空"),
         ("8/8/8/8/8/8/8/8 w -", "4 到 6 段"),                          # 只有 3 段
