@@ -182,6 +182,12 @@ UNDERPROMOTION_MATE2_B = "8/k1P5/8/8/3K4/8/8/1R2p3 w - - 0 1"
 # 防守方的低升变：1.Bf6 之后只有 1...c1=N+ 能拖延，standard 报两步，full 是三步。
 UNDERPROMOTION_DEFENSE = "6k1/6B1/8/6N1/8/1K6/2pp4/7R w - - 0 1"
 
+# 只有吃过路兵能解将，分别覆盖白先和黑先。
+EN_PASSANT_ONLY_DEFENSES = (
+    ("8/8/8/k1bpP2b/4K3/5r2/8/3r4 w - d6 0 1", "e5d6"),
+    ("6R1/8/R7/7k/5pP1/7K/8/8 b - g3 0 1", "f4g3"),
+)
+
 # 两步以内无解的复杂中局：Kiwipete。用来量测剪枝收益（见 tests/test_search.py）
 KIWIPETE_MATE_SEARCH = KIWIPETE
 

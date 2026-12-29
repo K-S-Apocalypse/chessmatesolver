@@ -158,10 +158,12 @@ class TestWindow(unittest.TestCase):
         d = app.analysis
         self.assertEqual(d.row.depth, 5)
         self.assertTrue(d.chart.find_all())
+        click = d.chart.bind("<Button-1>")
         d.select_round(0)
         self.assertEqual(d.row.depth, 1)
         self.assertTrue(d.tree.find_all())
         d.select_round(1)
+        self.assertEqual(d.chart.bind("<Button-1>"), click)
         d.sample(1)
         d.buttons["first"].invoke()
         self.wait_for_analysis(d)
@@ -199,17 +201,34 @@ class TestWindow(unittest.TestCase):
         frames = app.frames
         app.first_button.invoke()
         d = app.analysis
+        action = str(d.action.cget("command"))
         d.action.invoke()
         self.assertIsNone(d.future)
         self.assertFalse(app.first_lines)
         self.assertIs(app.frames, frames)
         d.buttons["compare"].invoke()
+        self.assertEqual(str(d.action.cget("command")), action)
         d.action.invoke()
         app.fen.set("bad")
         self.assertIsNone(app.analysis)
         self.assertIsNone(d.future)
         self.assertFalse(app.measurements)
         self.assertFalse(app.frames)
+
+    def test_destroy_analysis_cancels_work_and_timer(self):
+        app = self.app
+        app.fen.set(BRANCH_FEN)
+        app.solve()
+        self.wait_for_result(app)
+        app.first_button.invoke()
+        dialog = app.analysis
+        timer = dialog.timer
+        self.assertIsNotNone(timer)
+        dialog.destroy()
+        self.assertTrue(dialog.cancel.is_set())
+        self.assertIsNone(dialog.future)
+        self.assertIsNone(app.analysis)
+        self.assertNotIn(timer, app.root.tk.call("after", "info"))
 
     def test_compare_unsolved(self):
         app = self.app
@@ -362,6 +381,7 @@ class TestWindow(unittest.TestCase):
         app.solve()
         self.wait_for_result(app)
         self.assertIn("2 步内无强制将杀", app.message.cget("text"))
+        self.assertIn("请用 full 复核", app.message.cget("text"))
         self.assertEqual(app.scope.cget("text"), "整题上限 2 步 · standard · 5 秒")
 
     def test_reduced_rules_ask_for_full_check(self):
@@ -375,6 +395,40 @@ class TestWindow(unittest.TestCase):
             self.assertIn(f"{moves} 步强制将杀", app.message.cget("text"))
             self.assertEqual("复核" in app.message.cget("text"), warned)
 
+    def test_simple_terminal_warning_when_only_escape_is_en_passant(self):
+        app = self.app
+        for fen, escape in fixtures.EN_PASSANT_ONLY_DEFENSES:
+            with self.subTest(fen=fen):
+                app.rules.current(2)
+                app.fen.set(fen)
+                self.assertFalse(app.load())
+                self.assertIn("已终局", app.message.cget("text"))
+                self.assertIn("请用 full 复核", app.message.cget("text"))
+                app.rules.current(0)
+                self.assertTrue(app.load())
+                self.assertEqual(app.message.cget("text"), "已就绪")
+                pos = app.frames[0].position
+                self.assertEqual([m.to_uci() for m in generate_legal_moves(pos, app.active_rules)], [escape])
+
+    def test_simple_warning_survives_analysis_and_replay(self):
+        app = self.app
+        app.rules.current(2)
+        app.fen.set(BRANCH_FEN)
+        app.solve()
+        self.wait_for_result(app)
+        app.first_button.invoke()
+        dialog = app.analysis
+        self.wait_for_analysis(dialog)
+        self.assertIn("请用 full 复核", dialog.summary.cget("text"))
+        dialog.table.selection_set("0")
+        dialog.apply()
+        self.assertIn("请用 full 复核", app.message.cget("text"))
+        app.reply.set("Kh6")
+        app.vary()
+        self.wait_for_result(app)
+        self.assertIn("该防守后", app.message.cget("text"))
+        self.assertIn("请用 full 复核", app.message.cget("text"))
+
     def test_invalid_input_clears_old_result_immediately(self):
         app = self.app
         app.library_box.current(0)
@@ -386,6 +440,7 @@ class TestWindow(unittest.TestCase):
         app.fen.set("8/8/8/8/8/8/5k2/4K3 w - - 0 1")
         self.assertFalse(app.frames)
         self.assertFalse(app.options)
+        app.vary()  # A previously queued selection must not restart the discarded search.
         self.assertEqual(app.line.size(), 0)
         self.assertFalse(app.stats.cget("text"))
         self.assertFalse(app.scope.cget("text"))
@@ -400,8 +455,9 @@ class TestWindow(unittest.TestCase):
         """变量留到搜索线程里回收，会与关闭程序时的等待互相卡死。"""
         from chessmate_gui.editor import Editor
 
-        gc.disable()
-        self.addCleanup(gc.enable)
+        if gc.isenabled():
+            gc.disable()
+            self.addCleanup(gc.enable)
         for close in ("commit", "destroy"):
             with self.subTest(close=close):
                 self.app.fen.set(BRANCH_FEN)
@@ -412,6 +468,19 @@ class TestWindow(unittest.TestCase):
                 getattr(editor, close)()
                 self.assertFalse(editor.winfo_exists())
                 self.assertEqual([ref() for ref in variables], [None] * 6)
+
+    def test_close_during_unlimited_search_releases_root_variables(self):
+        app = self.app
+        variables = [weakref.ref(app.fen), weakref.ref(app.difficulty_enabled)]
+        app.fen.set(START_FEN)
+        app.limit.set("不限时")
+        app.solve()
+        future = app.jobs.future
+        app.close()
+        self.assertTrue(future.done())
+        self.assertTrue(app.jobs.stop.is_set())
+        self.assertIsNone(app.jobs.future)
+        self.assertEqual([ref() for ref in variables], [None, None])
 
     def test_window(self):
         from chessmate_gui.editor import Editor

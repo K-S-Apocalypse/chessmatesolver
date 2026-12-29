@@ -33,8 +33,9 @@ class Analysis(tk.Toplevel):
             self.buttons["first"].state(["disabled"])
         summary = (f"{self.result.mate_in} 步强制将杀" if self.result.solved
                    else f"{self.result.depth} 步内无解")
-        tk.Label(header, text=f"原局面   /   {app.rules.get().split()[0]}   /   {summary}",
-                 fg=WHITE, bg=HEADER, font=(FONT, 10)).pack(side="right")
+        self.summary = tk.Label(header, fg=WHITE, bg=HEADER, font=(FONT, 10),
+                                text=app.result_text(f"原局面   /   {app.rules.get().split()[0]}   /   {summary}"))
+        self.summary.pack(side="right")
         self.body = tk.Frame(self, bg=WHITE, width=self.px(752), height=self.px(470))
         self.body.pack(padx=self.px(22), pady=self.px(12))
         self.body.pack_propagate(False)
@@ -43,7 +44,8 @@ class Analysis(tk.Toplevel):
         self.note = tk.Label(footer, fg=GREEN, bg=MINT, font=(FONT, 9))
         self.note.pack(side="left")
         ttk.Button(footer, text="关闭", command=self.close).pack(side="right")
-        self.action = ttk.Button(footer, style="Go.TButton", cursor="hand2")
+        self.action = ttk.Button(footer, style="Go.TButton", cursor="hand2",
+                                 command=lambda: self.action_callback())
         self.action.pack(side="right", padx=self.px(10))
         self.show(page)
         self.update_idletasks()
@@ -64,7 +66,7 @@ class Analysis(tk.Toplevel):
         return item
 
     def show(self, page):
-        self.stop()
+        self.stop(retry=False)
         self.page = page
         for key, button in self.buttons.items():
             button.configure(style="Header.TButton" if key == page else "TButton")
@@ -84,6 +86,7 @@ class Analysis(tk.Toplevel):
         self.label(f"{self.result.nodes:,} 个节点      {cuts:,} 次截断      "
                    f"{self.result.tt_hits:,} 次缓存命中", 13, INK, True)
         self.chart = Chart(self.body, 35+len(rows)*39)
+        self.chart.bind_rounds(rows, self.select_round)
         bar = tk.Frame(self.body, bg=WHITE)
         bar.pack(fill="x", pady=(self.px(9), 0))
         self.sample_title = tk.Label(bar, bg=WHITE, fg=INK, font=(FONT, 11, "bold"))
@@ -99,7 +102,7 @@ class Analysis(tk.Toplevel):
 
     def select_round(self, index):
         rows = self.app.trace.rounds
-        self.chart.rounds(rows, index, self.select_round)
+        self.chart.rounds(rows, index)
         self.row = row = rows[index]
         self.detail.configure(text=f"本轮合计跳过 {row.skipped:,} 个直接候选。"
                               f"访问量含主线重建的 {row.replay_nodes:,} 个节点，截断只计实际跳过候选的情况。")
@@ -170,7 +173,9 @@ class Analysis(tk.Toplevel):
                         lambda: self.run(compare, "正在依次测量 5 组配置，最多约 15 秒…"))
 
     def set_action(self, label, callback):
-        self.action.configure(text=label, command=callback)
+        # 注册一次 Tcl 命令即可，避免反复切页时积累旧回调。
+        self.action_callback = callback
+        self.action.configure(text=label)
         self.action.pack(side="right", padx=self.px(10))
 
     def run(self, calculate, message, **kwargs):
@@ -208,16 +213,21 @@ class Analysis(tk.Toplevel):
         else:
             self.set_action("重新对比", lambda: self.run(compare, "正在重新测量…"))
 
-    def stop(self):
+    def stop(self, *, retry=True):
         if self.future is not None:
             self.cancel.set()
             self.future.cancel()
             self.future = None
             self.after_cancel(self.timer)
             self.timer = None
-            self.retry("分析已停止，原主线已保留。")
+            if retry:
+                self.retry("分析已停止，原主线已保留。")
 
     def close(self):
-        self.stop()
-        self.app.analysis = None
         self.destroy()
+
+    def destroy(self):
+        self.stop(retry=False)
+        self.action_callback = None
+        self.app.analysis = None
+        super().destroy()

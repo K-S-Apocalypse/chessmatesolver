@@ -108,6 +108,7 @@ class Measurement:
 
 def compare(position, result, rules, cancel, seconds=3):
     """Same board, horizon, budget and clock for each independent run."""
+    result.check_context(position, rules)
     rows = []
     for name, prune, order, table, last in [
         ("全宽搜索", False, False, False, False),

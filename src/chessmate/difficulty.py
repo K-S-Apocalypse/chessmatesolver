@@ -159,6 +159,7 @@ def estimate_difficulty(
     detailed=False 只提取主线和起始局面的特征。完整分析使用独立的搜索状态，
     额外搜索超时或取消时返回带 stopped 原因的初估，保留原求解结论和统计。
     """
+    result.check_context(position, rules)
     mate_in = result.mate_in
     if mate_in is None:
         return None
@@ -170,7 +171,7 @@ def estimate_difficulty(
     pos = position.copy()
     first = result.moves[0]
     candidates = dict(generate_legal_moves_with_check(pos, rules))
-    if result.side != pos.side or first not in candidates:
+    if first not in candidates:
         raise ValueError("求解结果与当前局面或规则不匹配")
     known = (
         Factor("将杀深度", (mate_in - 1) * 15, 30, f"最短 {mate_in} 步将杀"),

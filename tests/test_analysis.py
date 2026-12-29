@@ -10,6 +10,7 @@ from chessmate import (FULL_RULES, STANDARD_RULES, START_FEN, MateSearch, Search
 from chessmate.difficulty import _can_cover, _defenses, _uniqueness
 from chessmate.puzzles import catalog
 from chessmate_gui.model import compare
+from tests import fixtures
 from tests.test_cli import run
 from tests.test_desktop import BRANCH_FEN
 
@@ -62,6 +63,20 @@ class TestAnalysis(unittest.TestCase):
             self.assertEqual([line[0].to_uci() for line in lines], keys)
             self.assertTrue(all(len(line) == 1 for line in lines))
         self.assertFalse(shortest_lines(self.pos, solve_mate(self.pos, 2, FULL_RULES), FULL_RULES))
+
+    def test_analysis_rejects_changed_rules_or_board_even_if_first_move_is_legal(self):
+        pos = parse_fen(fixtures.UNDERPROMOTION_DEFENSE)
+        result = solve_mate(pos, 3, STANDARD_RULES)
+        self.assertIn("复核", result.describe())
+        changed = parse_fen(fixtures.UNDERPROMOTION_DEFENSE.replace("2pp4", "3p4"))
+        for board, rules in ((pos, FULL_RULES), (changed, STANDARD_RULES)):
+            self.assertIn(result.moves[0], generate_legal_moves(board, rules))
+            with self.assertRaisesRegex(ValueError, "重新求解"):
+                shortest_lines(board, result, rules)
+            with self.assertRaisesRegex(ValueError, "重新求解"):
+                estimate_difficulty(board, result, rules, detailed=False)
+            with self.assertRaisesRegex(ValueError, "重新求解"):
+                compare(board, result, rules, Event())
 
     def test_stopped_enumeration_never_returns_partial_list(self):
         result = solve_mate(self.pos, 3, FULL_RULES)

@@ -47,7 +47,7 @@ class App:
         self.root_mate_in = None
         self.index = 0
         self.prefix = None
-        self.fen = tk.StringVar()
+        self.fen = tk.StringVar(root)
         self.loading_example = False
         self.saved_custom_settings = None
         try:
@@ -135,7 +135,7 @@ class App:
         self.display(playback(pos, (), self.active_rules))
         state = self.frames[0].state
         if state in (Status.STALEMATE, Status.CHECKMATE):
-            self.message.configure(text="起始局面已终局 · " + STATES[state])
+            self.message.configure(text=self.result_text("起始局面已终局 · " + STATES[state]))
             self.set_rating(None, "暂无法评分")
             return False
         self.message.configure(text="已就绪")
@@ -217,9 +217,9 @@ class App:
         self.scope.pack(anchor="w")
         self.scope.configure(text=f"{target}上限 {depth} 步 · {rules} · {budget}")
 
-    def mate_text(self, text):
-        # 简化规则也会漏掉防守方的走法，此时的将杀在完整规则下未必成立。
-        return text if self.active_rules == FULL_RULES else text + "\n简化规则下的结论，请用 full 复核"
+    def result_text(self, text):
+        # 限制双方走法会影响杀步、无解结论和起始局面的终局判定。
+        return text if self.active_rules == FULL_RULES else text + "\n简化规则可能漏招，请用 full 复核"
 
     def start_search(self, position, depth, defense=None):
         self.busy(True)
@@ -239,7 +239,7 @@ class App:
             self.start_search(self.frames[0].position, int(self.depth.get()))
 
     def open_analysis(self, page="search"):
-        if not self.root_result or self.jobs.future is not None:
+        if self.analysis or not self.root_result or self.jobs.future is not None:
             return
         from .analysis import Analysis
         self.pause()
@@ -252,13 +252,16 @@ class App:
             raise ValueError("首着主线未以将杀结束")
         self.display(frames)
         self.jump(1)
-        self.message.configure(text=self.mate_text(
+        self.message.configure(text=self.result_text(
             f"{self.root_mate_in} 步强制将杀 · {len(self.first_lines)} 种首着"))
         self.show_scope(int(self.depth.get()))
         self.stats.configure(text=self.root_stats)
 
     def vary(self, event=None):
-        move = self.options[self.reply.get()]
+        # A queued selection event can outlive the position or the current turn.
+        move = self.options.get(self.reply.get())
+        if move is None:
+            return
         if move == self.frames[self.index+1].move:
             self.jump(self.index+1)
             return
@@ -333,7 +336,7 @@ class App:
                 self.root_mate_in = result.mate_in
                 self.root_result = result
                 self.busy(False)
-            self.message.configure(text=self.mate_text(summary) if result.solved else summary)
+            self.message.configure(text=self.result_text(summary))
             self.stats.configure(text=f"{result.nodes:,} 个节点    ·    {seconds:.3f} 秒\n"
                                       f"置换表复用 {result.tt_hits:,} 次")
             self.display(frames)
@@ -423,13 +426,17 @@ class App:
         self.load()
 
     def close(self):
+        if self.poll_id is None:
+            return
         if self.analysis:
             self.analysis.close()
         self.pause()
         self.root.after_cancel(self.poll_id)
+        self.poll_id = None
         self.jobs.close()
-        # Release the bound callback on Tk's thread before destroying the Tcl interpreter.
+        # Release the callback and variables on Tk's thread, even if App stays in a cycle.
         self.fen.trace_remove("write", self.fen_trace)
+        self.fen = self.difficulty_enabled = None
         self.root.destroy()
 
 

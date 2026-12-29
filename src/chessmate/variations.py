@@ -32,6 +32,7 @@ def shortest_lines(position: Position, result: MateResult, rules: Rules, *,
     Only return exhaustive results. A stopped enumeration raises SearchStopped,
     leaving the original proof and the caller's board intact.
     """
+    result.check_context(position, rules)
     if not result.solved:
         return ()
     if time_limit is not None and (not isfinite(time_limit) or time_limit < 0):
@@ -43,8 +44,7 @@ def shortest_lines(position: Position, result: MateResult, rules: Rules, *,
     search.check_stop()
     depth = moves_needed_to_plies(result.mate_in)
     candidates = generate_legal_moves(position.copy(), rules)
-    if (position.side != result.side or len(result.moves) != depth
-            or result.moves[0] not in candidates):
+    if len(result.moves) != depth or result.moves[0] not in candidates:
         raise ValueError("首着分析需要同一局面和规则下的求解结果")
     candidates.remove(result.moves[0])
     winning = winning_moves(position, candidates, result.mate_in, search)

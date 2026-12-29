@@ -28,7 +28,17 @@ class Chart(tk.Canvas):
         if fraction:
             self.rect(x, y-5, max(2, width*fraction), 10, color)
 
-    def rounds(self, rows, selected, select):
+    def bind_rounds(self, rows, select):
+        """Bind once per chart. Redrawing a selection must not register more Tcl callbacks."""
+        def clicked(event):
+            i = int((event.y/self.scale - 35)//39)
+            if 0 <= i < len(rows):
+                select(i)
+
+        self.configure(cursor="hand2")
+        self.bind("<Button-1>", clicked)
+
+    def rounds(self, rows, selected):
         self.delete("all")
         for x, title in [(16, "搜索深度"), (160, "访问节点"), (394, "截断"),
                          (481, "缓存命中"), (590, "耗时 / ms"), (672, "结论")]:
@@ -46,12 +56,6 @@ class Chart(tk.Canvas):
                              (590, f"{r.seconds*1000:,.2f}")]:
                 self.text(x, y, value, anchor="e")
             self.text(672, y, "找到解" if r.solved else "未找到", GREEN if r.solved else MUTED)
-        self.configure(cursor="hand2")
-        def clicked(event):
-            i = int((event.y/self.scale - 35)//39)
-            if 0 <= i < len(rows):
-                select(i)
-        self.bind("<Button-1>", clicked)
 
     def branch(self, sample, position, rules):
         self.delete("all")

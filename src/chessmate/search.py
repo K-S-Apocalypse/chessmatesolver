@@ -375,10 +375,12 @@ def solve_mate(
                 mate_in=moves_needed,
                 moves=tuple(line),
                 nodes=searcher.nodes, tt_hits=searcher.hits,
+                position_key=position.key, rules=rules,
             )
 
         searcher.completed = moves_needed
 
     return MateResult(
-        side=side, depth=max_moves, mate_in=None, moves=(), nodes=searcher.nodes, tt_hits=searcher.hits
+        side=side, depth=max_moves, mate_in=None, moves=(), nodes=searcher.nodes, tt_hits=searcher.hits,
+        position_key=position.key, rules=rules,
     )

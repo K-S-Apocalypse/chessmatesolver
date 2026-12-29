@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Optional
 from .constants import BLACK, WHITE
 from .legal import generate_legal_moves, is_checkmate
 from .move import Move
-from .rules import DEFAULT_RULES, Rules
+from .rules import DEFAULT_RULES, FULL_RULES, Rules
 
 if TYPE_CHECKING:
     from .position import Position
@@ -52,6 +52,16 @@ class MateResult:
     moves: tuple[Move, ...]         # 主线着法，求解方先走，双方交替
     nodes: int                      # 访问过的局面数（含根局面）
     tt_hits: int = 0
+    # 旧调用方手工构造结果时可以省略。求解器始终记录原始局面和规则。
+    position_key: int | None = None
+    rules: Rules | None = None
+
+    def check_context(self, position: "Position", rules: Rules) -> None:
+        """首着仍合法，也不能证明换规则或换局面后仍能应对所有防守。"""
+        if (self.side != position.side
+                or (self.position_key is not None and self.position_key != position.key)
+                or (self.rules is not None and self.rules != rules)):
+            raise ValueError("求解结果与当前局面或规则不匹配，请重新求解")
 
     @property
     def solved(self) -> bool:
@@ -60,12 +70,13 @@ class MateResult:
     def describe(self) -> str:
         """人类可读的结论，供 CLI 与文档使用。"""
         who = "白方" if self.side == WHITE else "黑方"
+        note = "" if self.rules in (None, FULL_RULES) else "（简化规则，请用 full 复核）"
         if self.mate_in is None:
-            return f"{who}在 {self.depth} 步以内无法将杀（访问 {self.nodes} 个局面）"
+            return f"{who}在 {self.depth} 步以内无法将杀（访问 {self.nodes} 个局面）{note}"
         line = " ".join(move.to_uci() for move in self.moves)
         return (
             f"{who}可在 {self.mate_in} 步内将杀：{line}"
-            f"（访问 {self.nodes} 个局面）"
+            f"（访问 {self.nodes} 个局面）{note}"
         )
 
 
@@ -94,6 +105,8 @@ def solve_mate_in_one(
         mated = is_checkmate(position, rules)
         position.unmake_move(undo)
         if mated:
-            return MateResult(side=side, depth=1, mate_in=1, moves=(move,), nodes=nodes)
+            return MateResult(side=side, depth=1, mate_in=1, moves=(move,), nodes=nodes,
+                              position_key=position.key, rules=rules)
 
-    return MateResult(side=side, depth=1, mate_in=None, moves=(), nodes=nodes)
+    return MateResult(side=side, depth=1, mate_in=None, moves=(), nodes=nodes,
+                      position_key=position.key, rules=rules)

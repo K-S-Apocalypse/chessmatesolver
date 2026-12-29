@@ -24,7 +24,7 @@ class Editor(tk.Toplevel):
         tools.pack(side="right", fill="y")
         ttk.Label(tools, text="摆棋", font=("Microsoft YaHei UI", 14, "bold")).pack(anchor="w", pady=(0, 6))
         ttk.Label(tools, text="选择棋子后左键放置，右键删除").pack(anchor="w")
-        self.piece = tk.IntVar(value=CHAR_TO_PIECE["K"])
+        self.piece = tk.IntVar(self, value=CHAR_TO_PIECE["K"])
         for chars in ("KQRBNP", "kqrbnp"):
             row = ttk.Frame(tools)
             row.pack(pady=3)
@@ -34,7 +34,7 @@ class Editor(tk.Toplevel):
                                value=code, indicatoron=False, font=("Segoe UI Symbol", 18),
                                selectcolor="#ffcf7a", bg="#eef3f0", relief="flat", bd=1, cursor="hand2", width=2).pack(side="left")
         ttk.Button(tools, text="清空棋盘", command=self.clear).pack(fill="x", pady=6)
-        self.side = tk.StringVar()
+        self.side = tk.StringVar(self)
         row = ttk.Frame(tools)
         row.pack()
         for label, value in [("白先", "w"), ("黑先", "b")]:
@@ -44,7 +44,7 @@ class Editor(tk.Toplevel):
             row = ttk.Frame(tools)
             row.pack(fill="x", pady=2)
             ttk.Label(row, text=name).pack(side="left")
-            var = tk.StringVar()
+            var = tk.StringVar(self)
             ttk.Entry(row, textvariable=var, width=9).pack(side="right")
             self.fields.append(var)
         self.error = ttk.Label(tools, foreground="#9a3924", wraplength=round(self.winfo_fpixels("1i") * 2.5))

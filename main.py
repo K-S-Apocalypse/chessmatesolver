@@ -322,6 +322,9 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace,
     print(f"输入 FEN : {fen}", file=stream)
     print(f"局面状态 : {_STATUS_TEXT[current]}", file=stream)
     print(f"求解目标 : {who}在 {args.moves} 步以内将杀（规则集 {args.rules}）", file=stream)
+    if rules != FULL_RULES:
+        print(f"注：{args.rules} 同时限制攻守双方，可能漏解或漏掉防守，"
+              "使杀步偏短或误判终局。请用 --rules full 复核。", file=stream)
     if args.board:
         print(position.to_unicode() if args.unicode else position.to_ascii(), file=stream)
     if current in (Status.CHECKMATE, Status.STALEMATE):
@@ -354,9 +357,6 @@ def solve_one(position, fen: str, rules: Rules, args: argparse.Namespace,
     # 前者给学习者看，后者让评阅者能与测试夹具、外部引擎逐字对照。
     print(f"将杀着法 : {to_score(position, result.moves, rules)}", file=stream)
     print(f"           UCI: {' '.join(m.to_uci() for m in result.moves)}", file=stream)
-    if rules != FULL_RULES:
-        print(f"注：{args.rules} 同样限制防守方的走法，完整规则下对手可能有更强的防守。"
-              "请用 --rules full 复核。", file=stream)
     print("主线展开 :", file=stream)
 
     # 逐手走完主线以便展示每一步之后的局面，随后逆序还原：批量求解时不能污染
